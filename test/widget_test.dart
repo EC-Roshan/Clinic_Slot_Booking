@@ -1,14 +1,19 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:apollo_clinic/main.dart';
 import 'package:apollo_clinic/services/clinic_repository.dart';
 
 void main() {
-  testWidgets('Apollo Clinic App launches into Sign In screen', (WidgetTester tester) async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Apollo Clinic App launches into Patient Booking workspace', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
     final repository = ClinicRepository();
     await tester.pumpWidget(ApolloClinicApp(repository: repository));
     await tester.pumpAndSettle();
 
     expect(find.text('Apollo Clinic'), findsWidgets);
-    expect(find.text('Outpatient Appointment Booking'), findsOneWidget);
+    expect(find.textContaining('Dr Meera'), findsWidgets);
+    expect(find.text('Morning slots'), findsOneWidget);
   });
 }

@@ -1,11 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:apollo_clinic/services/clinic_repository.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('R1 Booking Race & Concurrency Invariants', () {
     late ClinicRepository repository;
 
     setUp(() {
+      SharedPreferences.setMockInitialValues({});
       repository = ClinicRepository();
     });
 
