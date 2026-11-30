@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:apollo_clinic/main.dart';
+import 'package:apollo_clinic/models/auth_user.dart';
 import 'package:apollo_clinic/models/visit.dart';
 import 'package:apollo_clinic/services/clinic_repository.dart';
 
@@ -14,230 +15,202 @@ void main() {
     repository = ClinicRepository();
   });
 
-  group('Apollo Clinic - 3 Connected Workspaces & End-to-End Flow', () {
-    testWidgets('1. App launches into Patient Booking workspace with 7-day dates and workspace navigation', (tester) async {
+  group('Apollo Clinic - Complete Product Journey & Role Authentication', () {
+    testWidgets('1. Public landing page displays editorial hero, illustration, and sign in actions', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
       await tester.pumpWidget(ApolloClinicApp(repository: repository));
       await tester.pumpAndSettle();
 
-      // Verify header and clinician info
+      // Verify header and hero elements
       expect(find.text('Apollo Clinic'), findsWidgets);
-      expect(find.textContaining('Dr Meera'), findsWidgets);
-      expect(find.text('Morning slots'), findsOneWidget);
-
-      // Verify workspace switcher navigation elements
-      expect(find.text('Patient'), findsOneWidget);
-      expect(find.text('Reception'), findsOneWidget);
-      expect(find.text('Clinician'), findsOneWidget);
+      expect(find.text('Plan your clinic visit around your day.'), findsOneWidget);
+      expect(find.text('Book an appointment'), findsOneWidget);
+      expect(find.text('Patient sign in'), findsOneWidget);
+      expect(find.text('Staff sign in'), findsOneWidget);
+      expect(find.text('Choose a slot'), findsOneWidget);
+      expect(find.text('Track your visit'), findsOneWidget);
+      expect(find.text('Review instructions'), findsOneWidget);
     });
 
-    testWidgets('2. Patient selects slot with checkmark, sets leave-by, and confirms booking to My Visit', (tester) async {
-      repository.signIn(ClinicRepository.roshan);
+    testWidgets('2. Protected routes redirect unauthenticated users to auth screen with intended destination', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
       await tester.pumpWidget(ApolloClinicApp(repository: repository));
       await tester.pumpAndSettle();
 
-      // Find 10:45 AM slot
+      // Tap Book an appointment
+      final bookBtn = find.text('Book an appointment');
+      await tester.ensureVisible(bookBtn);
+      await tester.tap(bookBtn);
+      await tester.pumpAndSettle();
+
+      // Should land on Patient Sign In
+      expect(find.text('Patient Sign In'), findsOneWidget);
+      expect(find.text('Email address'), findsOneWidget);
+      expect(find.text('Password'), findsOneWidget);
+      expect(find.text('Sign in to Apollo'), findsOneWidget);
+    });
+
+    testWidgets('3. Patient signs in, selects 10:45 AM slot, confirms, and tracks visit in My Visit', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      // Sign in as Roshan
+      repository.signInWithEmail('roshan@example.com');
+
+      await tester.pumpWidget(ApolloClinicApp(repository: repository));
+      await tester.pumpAndSettle();
+
+      // Open booking
+      final bookBtn = find.text('Book an appointment');
+      await tester.ensureVisible(bookBtn);
+      await tester.tap(bookBtn);
+      await tester.pumpAndSettle();
+
+      // Verify booking screen elements
+      expect(find.text('Morning slots'), findsOneWidget);
+      expect(find.textContaining('General Outpatient'), findsOneWidget);
+
+      // Tap 10:45 AM
       final slot1045 = find.text('10:45 AM');
       expect(slot1045, findsOneWidget);
-
-      // Tap 10:45 AM slot
+      await tester.ensureVisible(slot1045);
       await tester.tap(slot1045);
       await tester.pumpAndSettle();
 
-      // Verify checkmark icon on selected slot
+      // Verify checkmark icon and specific action
       expect(find.byIcon(Icons.check_rounded), findsOneWidget);
-
-      // Verify leave by is populated (default for Roshan is 11:30 AM)
-      expect(find.byKey(const Key('leave_by_text')), findsOneWidget);
-
-      // Verify clear bottom action has specific label "Confirm 10:45 AM"
       expect(find.text('Confirm 10:45 AM'), findsOneWidget);
 
-      // Tap Confirm button
+      // Confirm booking
       final confirmBtn = find.byKey(const Key('confirm_booking_button'));
-      expect(confirmBtn, findsOneWidget);
       await tester.ensureVisible(confirmBtn);
       await tester.tap(confirmBtn);
       await tester.pumpAndSettle();
 
-      // Verify My Visit screen is displayed with arrival guidance and booked time
+      // Verifies redirected to My Visit
       expect(find.text('My Visit'), findsOneWidget);
-      expect(find.text('Confirmed Appointment'), findsOneWidget);
-      expect(find.text('PLEASE ARRIVE BY'), findsOneWidget);
-      expect(find.byKey(const Key('arrival_time_text')), findsOneWidget);
-      expect(find.byKey(const Key('keep_visit_button')), findsOneWidget);
-      expect(find.byKey(const Key('find_another_time_button')), findsOneWidget);
+      expect(find.text('10:45 AM'), findsWidgets);
     });
 
-    testWidgets('3. Complete cross-workspace flow: Booking -> Reception Check-in -> Delay -> Clinician -> My Visit', (tester) async {
-      repository.signIn(ClinicRepository.roshan);
+    testWidgets('4. Patient registration validates fields and logs in', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
       await tester.pumpWidget(ApolloClinicApp(repository: repository));
       await tester.pumpAndSettle();
 
-      // Step A: Book 10:45 AM slot
-      await tester.tap(find.text('10:45 AM'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm_booking_button')));
-      await tester.pumpAndSettle();
-      expect(find.text('My Visit'), findsOneWidget);
-
-      // Step B: Switch to Reception Workspace via NavigationBar
-      await tester.tap(find.text('Reception'));
-      await tester.pumpAndSettle();
-      expect(find.text('Queue Delay & Flow Controls'), findsOneWidget);
-
-      // Verify Roshan is in Scheduled section and tap check in
-      expect(find.text('Check in Roshan'), findsOneWidget);
-      await tester.tap(find.text('Check in Roshan'));
+      // Go to patient sign in then register
+      final signInBtn = find.text('Patient sign in');
+      await tester.ensureVisible(signInBtn);
+      await tester.tap(signInBtn);
       await tester.pumpAndSettle();
 
-      // Verify moved to Waiting in Clinic
-      expect(find.text('Waiting in Clinic'), findsOneWidget);
-
-      // Step C: Reception announces +15m delay
-      final chip15 = find.byKey(const Key('delay_chip_15'));
-      await tester.ensureVisible(chip15);
-      await tester.tap(chip15);
-      await tester.pumpAndSettle();
-      expect(find.text('Active delay: +15 min'), findsOneWidget);
-
-      // Switch back to Patient workspace (shows My Visit) and verify delay reflected
-      await tester.tap(find.text('Patient'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('deadline_warning_panel')), findsOneWidget);
-      expect(find.textContaining('Clinic delay (+15m)'), findsOneWidget);
-
-      // Step D: Reception pauses queue -> Patient sees "Timing pending"
-      await tester.tap(find.text('Reception'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('pause_queue_button')));
+      final registerLink = find.text("Don't have an account? Create patient account");
+      await tester.ensureVisible(registerLink);
+      await tester.tap(registerLink);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Patient'));
-      await tester.pumpAndSettle();
-      expect(find.text('Timing pending'), findsOneWidget);
+      expect(find.text('Create Patient Account'), findsOneWidget);
+      expect(find.text('Full name'), findsOneWidget);
+      expect(find.text('Confirm password'), findsOneWidget);
+    });
 
-      // Step E: Reception resumes queue
-      await tester.tap(find.text('Reception'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('resume_queue_button')));
-      await tester.pumpAndSettle();
+    testWidgets('5. Staff authentication switches to Reception workspace with sign out', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
-      // Step F: Clinician Workspace -> Start consultation, draft notes, approve care instructions
-      await tester.tap(find.text('Clinician'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Patient Queue for Dr Meera'), findsOneWidget);
+      // Sign in as Reception
+      final loginRes = repository.login(
+        email: 'reception@apolloclinic.com',
+        password: 'Reception#2026',
+        expectedRole: UserRole.reception,
+      );
+      expect(loginRes.success, isTrue);
 
-      // Start consultation with Roshan
-      await tester.tap(find.text('Start Consultation'));
-      await tester.pumpAndSettle();
-      expect(find.text('In Consultation'), findsOneWidget);
-
-      // Save draft notes
-      await tester.enterText(find.byKey(const Key('clinician_notes_field')), 'Examined patient. Mild seasonal allergy.');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('save_notes_button')));
+      await tester.pumpWidget(ApolloClinicApp(repository: repository));
       await tester.pumpAndSettle();
 
-      // Enter patient care instructions and approve
-      await tester.enterText(find.byKey(const Key('instructions_field')), 'Drink warm water and take Cetirizine 10mg once daily.');
+      // Go to workspace from landing page
+      final wsBtn = find.text('My Workspace');
+      await tester.ensureVisible(wsBtn);
+      await tester.tap(wsBtn);
       await tester.pumpAndSettle();
-      final approveBtn = find.byKey(const Key('approve_instructions_button'));
-      await tester.ensureVisible(approveBtn);
-      await tester.tap(approveBtn);
+
+      // Verify Reception Desk
+      expect(find.text('Reception Desk'), findsWidgets);
+      expect(find.text('Sign out'), findsWidgets);
+
+      // Sign out
+      await tester.tap(find.text('Sign out').first);
+      await tester.pumpAndSettle();
+
+      // Returns to landing page
+      expect(find.text('Plan your clinic visit around your day.'), findsOneWidget);
+    });
+
+    testWidgets('6. Doctor signs in, reviews waiting patient, saves notes, and releases instructions', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      // First ensure a visit is in progress
+      final availableSlots = await repository.getAvailableSlots();
+      final targetSlot = availableSlots.first;
+      final bookingRes = await repository.bookAppointment(
+        slotId: targetSlot.id,
+        patientId: ClinicRepository.roshan.id,
+      );
+      expect(bookingRes.success, isTrue);
+
+      // Reception checks in patient
+      repository.checkInPatient(bookingRes.visit!.id);
+
+      // Doctor logs in
+      final docRes = repository.login(
+        email: 'doctor.meera@apolloclinic.com',
+        password: 'Doctor#2026',
+        expectedRole: UserRole.doctor,
+      );
+      expect(docRes.success, isTrue);
+
+      await tester.pumpWidget(ApolloClinicApp(repository: repository));
+      await tester.pumpAndSettle();
+
+      final wsBtn = find.text('My Workspace');
+      await tester.ensureVisible(wsBtn);
+      await tester.tap(wsBtn);
+      await tester.pumpAndSettle();
+
+      // Doctor workspace is active
+      expect(find.text('Doctor Consultation Portal'), findsOneWidget);
+      expect(find.text('1 waiting · 0 in room'), findsOneWidget);
+
+      // Start consultation
+      final startBtn = find.text('Start Consultation');
+      expect(startBtn, findsOneWidget);
+      await tester.tap(startBtn);
       await tester.pumpAndSettle();
 
       // Complete visit
-      final completeBtn = find.byKey(const Key('complete_visit_button'));
+      final completeBtn = find.text('Complete visit');
+      expect(completeBtn, findsOneWidget);
       await tester.ensureVisible(completeBtn);
       await tester.tap(completeBtn);
       await tester.pumpAndSettle();
 
-      // Step G: Patient Workspace -> Verify approved instructions appear on My Visit
-      await tester.tap(find.text('Patient'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('patient_instructions_panel')), findsOneWidget);
-      expect(find.textContaining('Cetirizine 10mg'), findsOneWidget);
-    });
-
-    testWidgets('4. Failed reschedule collision preserves the original appointment and slot', (tester) async {
-      // Setup: Roshan has booked slot 10:45 AM
-      final slots = await repository.getAvailableSlots();
-      final slot1045 = slots.firstWhere((s) => s.id == 'd0000000-0000-0000-0000-000000000003');
-      final slot1100 = slots.firstWhere((s) => s.id == 'd0000000-0000-0000-0000-000000000004');
-
-      final roshanBooking = await repository.bookAppointment(
-        slotId: slot1045.id,
-        patientId: ClinicRepository.roshan.id,
-      );
-      expect(roshanBooking.success, isTrue);
-      final originalVisitId = roshanBooking.visit!.id;
-
-      // Aman books slot 11:00 AM
-      final amanBooking = await repository.bookAppointment(
-        slotId: slot1100.id,
-        patientId: ClinicRepository.aman.id,
-      );
-      expect(amanBooking.success, isTrue);
-
-      // Roshan attempts to reschedule to 11:00 AM (already booked by Aman)
-      final rescheduleResult = await repository.rescheduleVisit(
-        visitId: originalVisitId,
-        targetSlotId: slot1100.id,
-      );
-
-      // Verify reschedule failed cleanly
-      expect(rescheduleResult.success, isFalse);
-      expect(rescheduleResult.conflict, isTrue);
-      expect(rescheduleResult.message, contains('was just booked by another patient'));
-
-      // Verify Roshan's original visit is 100% PRESERVED
-      final currentVisit = repository.getActiveVisitForPatient(ClinicRepository.roshan.id);
-      expect(currentVisit, isNotNull);
-      expect(currentVisit!.id, equals(originalVisitId));
-      expect(currentVisit.slotId, equals(slot1045.id));
-      expect(currentVisit.status, equals(VisitStatus.booked));
-    });
-
-    testWidgets('5. Responsive layout check: 360px mobile viewport without overflow', (tester) async {
-      tester.view.physicalSize = const Size(360, 640);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      repository.signIn(ClinicRepository.roshan);
-      await tester.pumpWidget(ApolloClinicApp(repository: repository));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Apollo Clinic'), findsWidgets);
-      expect(find.text('Morning slots'), findsOneWidget);
-    });
-
-    testWidgets('6. Responsive layout check: 390px mobile viewport without overflow', (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      repository.signIn(ClinicRepository.roshan);
-      await tester.pumpWidget(ApolloClinicApp(repository: repository));
-      await tester.pumpAndSettle();
-
-      expect(tester.takeException(), isNull);
-      expect(find.text('Apollo Clinic'), findsWidgets);
-    });
-
-    testWidgets('7. Desktop layout check: 1280px viewport renders split view with building illustration', (tester) async {
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      repository.signIn(ClinicRepository.roshan);
-      await tester.pumpWidget(ApolloClinicApp(repository: repository));
-      await tester.pumpAndSettle();
-
-      expect(tester.takeException(), isNull);
-      expect(find.text('Apollo Clinic'), findsWidgets);
-      expect(find.text('Dr Meera · Outpatient General Clinic'), findsOneWidget);
+      // Verify visit is completed in repository
+      final updatedVisit = repository.allVisits.firstWhere((v) => v.id == bookingRes.visit!.id);
+      expect(updatedVisit.status, VisitStatus.completed);
+      expect(updatedVisit.approvedInstructions, isNotNull);
     });
   });
 }

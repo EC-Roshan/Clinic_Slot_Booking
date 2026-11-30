@@ -308,17 +308,113 @@ class _IsometricClinicPainter extends CustomPainter {
     // 9. Welcoming Clinic Pathway with soft green lawn accent
     drawIsoPolygon([
       [-58, 45, 0],
-      [-30, 45, 0],
-      [-30, 70, 0],
-      [-58, 70, 0],
+      [-25, 45, 0],
+      [-25, 75, 0],
+      [-58, 75, 0],
     ], const Color(0xFFD1FAE5)); // Soft green garden bed
 
     drawIsoPolygon([
       [10, 36, 0.5],
       [30, 36, 0.5],
-      [30, 65, 0.5],
-      [10, 65, 0.5],
+      [30, 68, 0.5],
+      [10, 68, 0.5],
     ], const Color(0xFFF1F5F9)); // Walkway to entrance
+
+    // 10. Recessed Entrance Cavity & Shadow
+    drawIsoPolygon([
+      [8, 32, 0.2],
+      [32, 32, 0.2],
+      [32, 35.4, 0.2],
+      [8, 35.4, 0.2],
+    ], const Color(0xFFCBD5E1)); // Recessed floor porch
+
+    drawIsoPolygon([
+      [8, 32, 0],
+      [8, 35.4, 0],
+      [8, 35.4, 30],
+      [8, 32, 30],
+    ], const Color(0xFF94A3B8)); // Left inner alcove wall shadow
+
+    // 11. Custom 3D Isometric Tree (Trunk + Foliage blocks)
+    // Tree Trunk on garden bed (-42, 58)
+    drawIsoPolygon([
+      [-44, 56, 0],
+      [-40, 56, 0],
+      [-40, 60, 0],
+      [-44, 60, 0],
+    ], const Color(0xFF78350F)); // Brown trunk base
+
+    drawIsoPolygon([
+      [-44, 56, 0],
+      [-44, 60, 0],
+      [-44, 60, 14],
+      [-44, 56, 14],
+    ], const Color(0xFF92400E)); // Trunk left shade
+
+    drawIsoPolygon([
+      [-44, 60, 0],
+      [-40, 60, 0],
+      [-40, 60, 14],
+      [-44, 60, 14],
+    ], const Color(0xFFB45309)); // Trunk right highlight
+
+    // Lower Tree Foliage Cube
+    drawIsoPolygon([
+      [-50, 50, 14],
+      [-34, 50, 14],
+      [-34, 66, 14],
+      [-50, 66, 14],
+    ], const Color(0xFF047857)); // Under foliage shade
+
+    drawIsoPolygon([
+      [-50, 50, 14],
+      [-50, 66, 14],
+      [-50, 66, 32],
+      [-50, 50, 32],
+    ], const Color(0xFF059669)); // Foliage left face
+
+    drawIsoPolygon([
+      [-50, 66, 14],
+      [-34, 66, 14],
+      [-34, 66, 32],
+      [-50, 66, 32],
+    ], const Color(0xFF10B981)); // Foliage right face (sunlight)
+
+    drawIsoPolygon([
+      [-50, 50, 32],
+      [-34, 50, 32],
+      [-34, 66, 32],
+      [-50, 66, 32],
+    ], const Color(0xFF34D399)); // Foliage top face
+
+    // Upper Canopy Taper
+    drawIsoPolygon([
+      [-47, 53, 32],
+      [-37, 53, 32],
+      [-37, 63, 32],
+      [-47, 63, 32],
+    ], const Color(0xFF059669));
+
+    drawIsoPolygon([
+      [-47, 53, 32],
+      [-47, 63, 32],
+      [-47, 63, 44],
+      [-47, 53, 44],
+    ], const Color(0xFF10B981));
+
+    drawIsoPolygon([
+      [-47, 63, 32],
+      [-37, 63, 32],
+      [-37, 63, 44],
+      [-47, 63, 44],
+    ], const Color(0xFF34D399));
+
+    drawIsoPolygon([
+      [-47, 53, 44],
+      [-37, 53, 44],
+      [-37, 63, 44],
+      [-47, 63, 44],
+    ], const Color(0xFF6EE7B7)); // Canopy summit highlight
   }
 
   @override

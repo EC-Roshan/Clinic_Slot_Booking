@@ -27,6 +27,56 @@ class AppColors {
   static const Color greenSuccess = Color(0xFF15803D);
   static const Color greenSurface = Color(0xFFF0FDF4);
   static const Color greenBorder = Color(0xFFBBF7D0);
+
+  // Modern Semantic Aliases
+  static const Color warmWhite = Color(0xFFFAFAF9);
+  static const Color primaryTeal = Color(0xFF006B63);
+  static const Color tealSurface = Color(0xFFE6F3F2);
+  static const Color mutedInk = Color(0xFF4B5E6D);
+  static const Color cardBorder = Color(0xFFE2E8F0);
+  static const Color warningAmber = Color(0xFFB45309);
+}
+
+class AppTypography {
+  static const TextStyle heading1 = TextStyle(
+    fontSize: 28,
+    fontWeight: FontWeight.w700,
+    color: AppColors.inkBlue,
+    letterSpacing: -0.5,
+  );
+
+  static const TextStyle heading2 = TextStyle(
+    fontSize: 20,
+    fontWeight: FontWeight.w700,
+    color: AppColors.inkBlue,
+    letterSpacing: -0.3,
+  );
+
+  static const TextStyle heading3 = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    color: AppColors.inkBlue,
+  );
+
+  static const TextStyle bodyMedium = TextStyle(
+    fontSize: 15,
+    fontWeight: FontWeight.w400,
+    color: AppColors.inkBlue,
+    height: 1.4,
+  );
+
+  static const TextStyle bodySmall = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w400,
+    color: AppColors.inkBlue,
+    height: 1.35,
+  );
+
+  static const TextStyle captionMedium = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    color: AppColors.inkMuted,
+  );
 }
 
 class AppSpacing {
@@ -114,7 +164,7 @@ class AppTheme {
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.deepTeal,
           foregroundColor: AppColors.surfaceWhite,
-          minimumSize: const Size.fromHeight(AppSpacing.xxl), // 48px minimum height
+          minimumSize: const Size(64, AppSpacing.xxl), // 48px minimum height
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(8),
           ),
