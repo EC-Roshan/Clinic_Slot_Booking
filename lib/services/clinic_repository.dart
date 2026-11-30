@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 import 'package:uuid/uuid.dart';
 import '../models/auth_user.dart';
 import '../models/clinic.dart';
+import '../models/prescription.dart';
 import '../models/slot.dart';
 import '../models/visit.dart';
 
@@ -133,12 +134,17 @@ class ClinicRepository extends ChangeNotifier {
   // In-memory accounts storage
   final List<AuthUser> _accounts = [];
   List<AuthUser> get accounts => List.unmodifiable(_accounts);
+  List<AuthUser> get allAccounts => List.unmodifiable(_accounts);
 
   // In-memory storage for high-fidelity state management & fallback
   final List<Slot> _slots = [];
   final Map<String, Visit> _activeVisitsBySlot = {}; // Enforces 1 active visit per slot
   final Map<String, Visit> _allVisitsById = {};
   final Map<String, BookingResult> _idempotencyStore = {};
+
+  // Prescriptions state: Keyed by prescription ID, also cached by visitId
+  final Map<String, Prescription> _prescriptionsById = {};
+  List<Prescription> get allPrescriptions => _prescriptionsById.values.toList();
 
   // Live Queue & Delay State
   int _queueDelayMinutes = 0;
@@ -226,6 +232,7 @@ class ClinicRepository extends ChangeNotifier {
   static const _prefPatientKey = 'apollo_clinic_patient_v1';
   static const _prefSessionKey = 'apollo_clinic_session_v2';
   static const _prefAccountsKey = 'apollo_clinic_accounts_v2';
+  static const _prefPrescriptionsKey = 'apollo_clinic_prescriptions_v1';
 
   Future<void> _saveToStorage() async {
     try {
@@ -234,6 +241,10 @@ class ClinicRepository extends ChangeNotifier {
       await prefs.setString(_prefVisitsKey, jsonEncode(visitsJson));
       await prefs.setInt(_prefDelayKey, _queueDelayMinutes);
       await prefs.setBool(_prefPausedKey, _isQueuePaused);
+
+      // Save prescriptions
+      final rxJson = _prescriptionsById.values.map((p) => p.toJson()).toList();
+      await prefs.setString(_prefPrescriptionsKey, jsonEncode(rxJson));
 
       // Save accounts list (safely contains hashed passwords, not plain text)
       final accountsJson = _accounts.map((a) => a.toJson()).toList();
@@ -306,6 +317,16 @@ class ClinicRepository extends ChangeNotifier {
 
       _queueDelayMinutes = prefs.getInt(_prefDelayKey) ?? 0;
       _isQueuePaused = prefs.getBool(_prefPausedKey) ?? false;
+
+      // Restore prescriptions
+      final rxStr = prefs.getString(_prefPrescriptionsKey);
+      if (rxStr != null) {
+        final list = jsonDecode(rxStr) as List;
+        for (final item in list) {
+          final rx = Prescription.fromJson(item as Map<String, dynamic>);
+          _prescriptionsById[rx.id] = rx;
+        }
+      }
 
       final patientStr = prefs.getString(_prefPatientKey);
       if (patientStr != null && _currentPatient == null) {
@@ -784,6 +805,23 @@ class ClinicRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  void savePrivateNotes(String visitId, String notes) => saveClinicianNotes(visitId, notes);
+
+  void savePrivateSummary(String visitId, String summary) {
+    final visit = _allVisitsById[visitId];
+    if (visit == null) return;
+
+    final updated = visit.copyWith(
+      privateSummary: summary,
+      summaryVersion: visit.summaryVersion + 1,
+    );
+
+    _allVisitsById[visitId] = updated;
+    _activeVisitsBySlot[updated.slotId] = updated;
+    _saveToStorage();
+    notifyListeners();
+  }
+
   void approveInstructions(String visitId, String instructions) {
     final visit = _allVisitsById[visitId];
     if (visit == null) return;
@@ -842,10 +880,125 @@ class ClinicRepository extends ChangeNotifier {
     }
   }
 
+  // --- Prescription Lifecycle & Access Control ---
+
+  /// Retrieves the active prescription (draft or released) linked to a visit.
+  Prescription? getPrescriptionForVisit(String visitId) {
+    try {
+      // Find latest revision for this visit
+      final list = _prescriptionsById.values.where((p) => p.visitId == visitId).toList();
+      if (list.isEmpty) return null;
+      list.sort((a, b) => b.revision.compareTo(a.revision));
+      return list.first;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Draft prescription saving (restored upon page reload / navigation)
+  void savePrescriptionDraft(Prescription draft) {
+    _prescriptionsById[draft.id] = draft;
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  /// Release prescription to patient
+  /// Transitions status from draft -> released (or revised).
+  /// Enforces that draft notes remain strictly private.
+  Prescription releasePrescription({
+    required String prescriptionId,
+    required List<MedicineItem> medicines,
+    String? generalAdvice,
+    DateTime? followUpDate,
+  }) {
+    final existing = _prescriptionsById[prescriptionId];
+    final isNewRevision = existing != null && (existing.isReleased || existing.isRevised);
+
+    final finalId = isNewRevision ? _uuid.v4() : prescriptionId;
+    final revisionNum = isNewRevision ? (existing.revision + 1) : (existing?.revision ?? 1);
+
+    // If making a correction/revision, preserve the existing one as revised
+    if (isNewRevision) {
+      _prescriptionsById[existing.id] = existing.copyWith(
+        status: PrescriptionStatus.revised,
+      );
+    }
+
+    final released = Prescription(
+      id: finalId,
+      visitId: existing?.visitId ?? '',
+      patientId: existing?.patientId ?? '',
+      patientName: existing?.patientName ?? 'Patient',
+      doctorId: existing?.doctorId ?? clinicianId,
+      doctorName: existing?.doctorName ?? clinicianName,
+      issuedAt: clock(),
+      medicines: List.unmodifiable(medicines),
+      generalAdvice: generalAdvice,
+      followUpDate: followUpDate,
+      status: PrescriptionStatus.released,
+      revision: revisionNum,
+      previousVersionId: isNewRevision ? existing.id : null,
+    );
+
+    _prescriptionsById[released.id] = released;
+
+    // Also mirror advice/summary to visit's approved instructions
+    if (existing?.visitId != null && existing!.visitId.isNotEmpty) {
+      final summary = StringBuffer();
+      if (medicines.isNotEmpty) {
+        summary.writeln('Prescribed Medications:');
+        for (final m in medicines) {
+          summary.writeln('• ${m.name}: ${m.dosage}, ${m.frequency} (${m.duration})');
+        }
+      }
+      if (generalAdvice != null && generalAdvice.isNotEmpty) {
+        if (summary.isNotEmpty) summary.writeln();
+        summary.writeln('General Advice: $generalAdvice');
+      }
+      approveInstructions(existing.visitId, summary.toString().trim());
+    }
+
+    _saveToStorage();
+    notifyListeners();
+    return released;
+  }
+
+  /// Gets all released prescriptions for a patient (Strictly filters out unfinished drafts!)
+  /// Sorted newest first.
+  List<Prescription> getPrescriptionsForPatient(String patientId) {
+    return _prescriptionsById.values
+        .where((p) => p.patientId == patientId && (p.isReleased || p.isRevised))
+        .toList()
+      ..sort((a, b) => b.issuedAt.compareTo(a.issuedAt));
+  }
+
+  /// Gets the latest released prescription for a patient
+  Prescription? getLatestPrescriptionForPatient(String patientId) {
+    final list = getPrescriptionsForPatient(patientId);
+    return list.firstOrNull;
+  }
+
+  /// Clinician info
+  String get availableClinicianName => clinicianName;
+
+  /// Find next available slot for a clinician
+  Future<Slot?> getNextAvailableSlot({String? clinicianId}) async {
+    final now = clock();
+    final todaySlots = await getAvailableSlots(date: now);
+    final unbooked = todaySlots.where((s) => !s.isBooked && s.startsAt.isAfter(now)).toList();
+    if (unbooked.isNotEmpty) return unbooked.first;
+
+    // Check tomorrow
+    final tomorrowSlots = await getAvailableSlots(date: now.add(const Duration(days: 1)));
+    final unbookedTomorrow = tomorrowSlots.where((s) => !s.isBooked).toList();
+    return unbookedTomorrow.firstOrNull;
+  }
+
   // --- Reset/Clear for Testing ---
   void resetState() {
     _activeVisitsBySlot.clear();
     _allVisitsById.clear();
+    _prescriptionsById.clear();
     _idempotencyStore.clear();
     _queueDelayMinutes = 0;
     _isQueuePaused = false;

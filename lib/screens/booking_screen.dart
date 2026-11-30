@@ -10,11 +10,15 @@ import '../widgets/isometric_clinic_illustration.dart';
 class BookingScreen extends StatefulWidget {
   final ClinicRepository repository;
   final void Function(Visit visit) onBookingConfirmed;
+  final DateTime? initialDate;
+  final String? preselectedClinicianId;
 
   const BookingScreen({
     super.key,
     required this.repository,
     required this.onBookingConfirmed,
+    this.initialDate,
+    this.preselectedClinicianId,
   });
 
   @override
@@ -35,9 +39,10 @@ class _BookingScreenState extends State<BookingScreen> {
   @override
   void initState() {
     super.initState();
-    // Seven-day selector based on today
+    // Seven-day selector based on today or suggested initial date
     final now = widget.repository.clock();
-    _selectedDate = DateTime.utc(now.year, now.month, now.day);
+    final baseDate = widget.initialDate ?? now;
+    _selectedDate = DateTime.utc(baseDate.year, baseDate.month, baseDate.day);
     _fetchSlots();
 
     // Default leave by time for Roshan scenario if preferred
@@ -258,28 +263,25 @@ class _BookingScreenState extends State<BookingScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Apollo Clinic',
-                                  style: TextStyle(
-                                    color: AppColors.inkBlue,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Apollo Clinic',
+                                style: TextStyle(
+                                  color: AppColors.inkBlue,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
                                 ),
-                                Text(
-                                  '${widget.repository.clinicianName} · General Outpatient',
-                                  style: const TextStyle(
-                                    color: AppColors.inkMuted,
-                                    fontSize: 12,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                '${widget.repository.clinicianName} · General Outpatient',
+                                style: const TextStyle(
+                                  color: AppColors.inkMuted,
+                                  fontSize: 12,
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                           if (patient != null)
                             Container(
@@ -573,16 +575,12 @@ class _BookingScreenState extends State<BookingScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Flexible(
-              child: Text(
-                'Select appointment date',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.inkBlue),
-                overflow: TextOverflow.ellipsis,
-              ),
+            const Text(
+              'Select appointment date',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.inkBlue),
             ),
-            const SizedBox(width: 8),
             Text(
-              DateFormat('MMM yyyy').format(_selectedDate),
+              DateFormat('MMMM yyyy').format(_selectedDate),
               style: const TextStyle(fontSize: 12, color: AppColors.inkMuted, fontWeight: FontWeight.w500),
             ),
           ],

@@ -20,6 +20,8 @@ class Visit {
   final DateTime? completedAt;
   final String? privateNotes;
   final int notesVersion;
+  final String? privateSummary;
+  final int summaryVersion;
   final String? approvedInstructions;
   final int revision;
   final DateTime createdAt;
@@ -37,6 +39,8 @@ class Visit {
     this.completedAt,
     this.privateNotes,
     this.notesVersion = 1,
+    this.privateSummary,
+    this.summaryVersion = 1,
     this.approvedInstructions,
     this.revision = 1,
     required this.createdAt,
@@ -55,6 +59,8 @@ class Visit {
     DateTime? completedAt,
     String? privateNotes,
     int? notesVersion,
+    String? privateSummary,
+    int? summaryVersion,
     String? approvedInstructions,
     int? revision,
     DateTime? createdAt,
@@ -72,6 +78,8 @@ class Visit {
       completedAt: completedAt ?? this.completedAt,
       privateNotes: privateNotes ?? this.privateNotes,
       notesVersion: notesVersion ?? this.notesVersion,
+      privateSummary: privateSummary ?? this.privateSummary,
+      summaryVersion: summaryVersion ?? this.summaryVersion,
       approvedInstructions: approvedInstructions ?? this.approvedInstructions,
       revision: revision ?? this.revision,
       createdAt: createdAt ?? this.createdAt,
@@ -94,6 +102,8 @@ class Visit {
       completedAt: json['completed_at'] != null ? DateTime.parse(json['completed_at'] as String) : null,
       privateNotes: json['private_notes'] as String?,
       notesVersion: json['notes_version'] as int? ?? 1,
+      privateSummary: json['private_summary'] as String?,
+      summaryVersion: json['summary_version'] as int? ?? 1,
       approvedInstructions: json['approved_instructions'] as String?,
       revision: json['revision'] as int? ?? 1,
       createdAt: json['created_at'] != null ? DateTime.parse(json['created_at'] as String) : DateTime.now(),
@@ -113,6 +123,8 @@ class Visit {
     'completed_at': completedAt?.toIso8601String(),
     'private_notes': privateNotes,
     'notes_version': notesVersion,
+    'private_summary': privateSummary,
+    'summary_version': summaryVersion,
     'approved_instructions': approvedInstructions,
     'revision': revision,
     'created_at': createdAt.toIso8601String(),

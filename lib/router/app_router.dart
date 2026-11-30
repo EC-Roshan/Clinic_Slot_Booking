@@ -6,6 +6,7 @@ import '../screens/auth_screen.dart';
 import '../screens/patient_dashboard_screen.dart';
 import '../screens/patient_booking_wrapper.dart';
 import '../screens/patient_visits_wrapper.dart';
+import '../screens/patient_prescriptions_screen.dart';
 import '../screens/reception_screen.dart';
 import '../screens/clinician_screen.dart';
 
@@ -18,6 +19,7 @@ class AppRoutes {
   static const patientDashboard = '/patient/dashboard';
   static const patientBooking = '/patient/book';
   static const patientVisits = '/patient/visits';
+  static const patientPrescriptions = '/patient/prescriptions';
   static const receptionWorkspace = '/reception';
   static const doctorWorkspace = '/doctor';
 }
@@ -60,6 +62,18 @@ Route<dynamic>? onGenerateAppRoute(RouteSettings settings, ClinicRepository repo
     }
 
     return target;
+  }
+
+  if (path.startsWith('${AppRoutes.patientVisits}/')) {
+    final subId = path.substring('${AppRoutes.patientVisits}/'.length);
+    return MaterialPageRoute(
+      settings: settings,
+      builder: (_) => guardRoute(
+        target: PatientVisitsRouteWrapper(requestedVisitId: subId),
+        allowedRoles: [UserRole.patient],
+        redirectLoginRoute: AppRoutes.patientLogin,
+      ),
+    );
   }
 
   switch (path) {
@@ -126,10 +140,22 @@ Route<dynamic>? onGenerateAppRoute(RouteSettings settings, ClinicRepository repo
       );
 
     case AppRoutes.patientVisits:
+      final visitId = uri.queryParameters['id'];
       return MaterialPageRoute(
         settings: settings,
         builder: (_) => guardRoute(
-          target: const PatientVisitsRouteWrapper(),
+          target: PatientVisitsRouteWrapper(requestedVisitId: visitId),
+          allowedRoles: [UserRole.patient],
+          redirectLoginRoute: AppRoutes.patientLogin,
+        ),
+      );
+
+    case AppRoutes.patientPrescriptions:
+      final rxId = uri.queryParameters['id'];
+      return MaterialPageRoute(
+        settings: settings,
+        builder: (_) => guardRoute(
+          target: PatientPrescriptionsScreen(initialPrescriptionId: rxId),
           allowedRoles: [UserRole.patient],
           redirectLoginRoute: AppRoutes.patientLogin,
         ),

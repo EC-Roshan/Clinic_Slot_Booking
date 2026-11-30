@@ -5,15 +5,24 @@ import '../router/app_router.dart';
 import 'booking_screen.dart';
 
 class PatientBookingRouteWrapper extends StatelessWidget {
-  const PatientBookingRouteWrapper({super.key});
+  final DateTime? initialDate;
+  final String? preselectedClinicianId;
+
+  const PatientBookingRouteWrapper({
+    super.key,
+    this.initialDate,
+    this.preselectedClinicianId,
+  });
 
   @override
   Widget build(BuildContext context) {
     final repo = ClinicScope.of(context);
     return BookingScreen(
       repository: repo,
+      initialDate: initialDate,
+      preselectedClinicianId: preselectedClinicianId,
       onBookingConfirmed: (Visit visit) {
-        Navigator.pushReplacementNamed(context, AppRoutes.patientVisits);
+        Navigator.pushReplacementNamed(context, '${AppRoutes.patientVisits}?id=${visit.id}');
       },
     );
   }

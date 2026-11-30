@@ -1,13 +1,51 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../models/auth_user.dart';
+import '../models/slot.dart';
 import '../services/clinic_repository.dart';
 import '../services/clinic_scope.dart';
 import '../theme/app_theme.dart';
 import '../widgets/isometric_clinic_illustration.dart';
 import '../router/app_router.dart';
 
-class LandingPage extends StatelessWidget {
+class LandingPage extends StatefulWidget {
   const LandingPage({super.key});
+
+  @override
+  State<LandingPage> createState() => _LandingPageState();
+}
+
+class _LandingPageState extends State<LandingPage> {
+  DateTime? _finderDate;
+  String? _selectedClinicianId;
+  Slot? _nextSlot;
+  bool _isLoadingSlot = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _finderDate = DateTime.now();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_nextSlot == null && !_isLoadingSlot) {
+      _loadNextSlot();
+    }
+  }
+
+  Future<void> _loadNextSlot() async {
+    setState(() => _isLoadingSlot = true);
+    final repo = ClinicScope.of(context);
+    final slot = await repo.getNextAvailableSlot();
+    if (mounted) {
+      setState(() {
+        _nextSlot = slot;
+        _isLoadingSlot = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,6 +61,9 @@ class LandingPage extends StatelessWidget {
             children: [
               _buildHeader(context, repo),
               _buildHero(context, repo, isDesktop),
+              _buildAppointmentFinder(context, repo, isDesktop),
+              const SizedBox(height: 32),
+              _buildCliniciansSection(context, repo, isDesktop),
               const SizedBox(height: 32),
               _buildThreeSteps(context),
               const SizedBox(height: 48),
@@ -65,20 +106,22 @@ class LandingPage extends StatelessWidget {
               ),
             ],
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (repo.isAuthenticated) ...[
                 Text(
                   '${repo.currentUser!.displayName} (${repo.currentUser!.role.name})',
                   style: AppTypography.captionMedium.copyWith(color: AppColors.mutedInk),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 OutlinedButton(
                   onPressed: () => _goToDashboard(context, repo),
                   child: const Text('My Workspace'),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
                 TextButton(
                   onPressed: () => repo.signOut(),
                   child: const Text('Sign out'),
@@ -88,7 +131,7 @@ class LandingPage extends StatelessWidget {
                   onPressed: () => Navigator.pushNamed(context, AppRoutes.patientLogin),
                   child: const Text('Patient sign in'),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
                 PopupMenuButton<String>(
                   tooltip: 'Staff sign in',
                   child: Padding(
@@ -210,19 +253,7 @@ class LandingPage extends StatelessWidget {
                 'Book an appointment',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
               ),
-              onPressed: () {
-                if (!repo.isAuthenticated) {
-                  Navigator.pushNamed(
-                    context,
-                    AppRoutes.patientLogin,
-                    arguments: {'destination': AppRoutes.patientBooking},
-                  );
-                } else if (repo.currentRole == UserRole.patient) {
-                  Navigator.pushNamed(context, AppRoutes.patientBooking);
-                } else {
-                  _goToDashboard(context, repo);
-                }
-              },
+              onPressed: () => _handleBookingNavigation(context, repo),
             ),
             if (!repo.isAuthenticated)
               OutlinedButton(
@@ -272,6 +303,321 @@ class LandingPage extends StatelessWidget {
         ),
       );
     }
+  }
+
+  void _handleBookingNavigation(BuildContext context, ClinicRepository repo) {
+    if (!repo.isAuthenticated) {
+      Navigator.pushNamed(
+        context,
+        AppRoutes.patientLogin,
+        arguments: {'destination': AppRoutes.patientBooking},
+      );
+    } else if (repo.currentRole == UserRole.patient) {
+      Navigator.pushNamed(context, AppRoutes.patientBooking);
+    } else {
+      _goToDashboard(context, repo);
+    }
+  }
+
+  // --- Compact Appointment Finder ---
+  Widget _buildAppointmentFinder(BuildContext context, ClinicRepository repo, bool isDesktop) {
+    final dateFormat = DateFormat('EEE, MMM d');
+    final selectedDateStr = dateFormat.format(_finderDate ?? DateTime.now());
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primaryTeal.withValues(alpha: 0.2), width: 1.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A006B63),
+            blurRadius: 16,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.search_rounded, color: AppColors.primaryTeal, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Find an available consultation slot',
+                  style: AppTypography.heading3.copyWith(color: AppColors.inkBlue),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 16,
+            runSpacing: 16,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              // Clinician selector
+              Container(
+                constraints: const BoxConstraints(maxWidth: 240),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.warmWhite,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.cardBorder),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.person_pin, size: 18, color: AppColors.primaryTeal),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: DropdownButton<String>(
+                        isDense: true,
+                        isExpanded: true,
+                        value: _selectedClinicianId ?? repo.clinicianId,
+                        underline: const SizedBox.shrink(),
+                        items: [
+                          DropdownMenuItem(
+                            value: repo.clinicianId,
+                            child: Text(
+                              '${repo.clinicianName} (General Physician)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _selectedClinicianId = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Date picker button
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.event, size: 18, color: AppColors.primaryTeal),
+                label: Text(selectedDateStr),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _finderDate ?? DateTime.now(),
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 14)),
+                  );
+                  if (picked != null) {
+                    setState(() => _finderDate = picked);
+                  }
+                },
+              ),
+
+              // Action button: See available times
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.access_time_rounded, size: 18),
+                label: const Text('See available times'),
+                onPressed: () => _handleBookingNavigation(context, repo),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- Clinicians Section Populated from Actual Schedule ---
+  Widget _buildCliniciansSection(BuildContext context, ClinicRepository repo, bool isDesktop) {
+    final timeFormat = DateFormat('hh:mm a');
+    final dateFormat = DateFormat('EEE, MMM d');
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              const Text(
+                'Available Clinicians Today',
+                style: AppTypography.heading2,
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.tealSurface,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  'Active Schedule',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primaryTeal),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppColors.cardBorder),
+            ),
+            color: AppColors.warmWhite,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isNarrow = constraints.maxWidth < 460;
+                  if (isNarrow) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: AppColors.tealSurface,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: AppColors.primaryTeal, width: 1.5),
+                              ),
+                              child: const Icon(Icons.medical_services_rounded, color: AppColors.primaryTeal, size: 24),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    repo.clinicianName,
+                                    style: AppTypography.heading3.copyWith(fontSize: 16),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'General Outpatient Physician • MBBS, MD',
+                                    style: AppTypography.captionMedium.copyWith(color: AppColors.mutedInk),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Icon(Icons.schedule_rounded, size: 14, color: AppColors.primaryTeal),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                _nextSlot != null
+                                    ? 'Next: ${dateFormat.format(_nextSlot!.startsAt)} at ${timeFormat.format(_nextSlot!.startsAt)}'
+                                    : 'Next available: 09:30 AM today',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.primaryTeal,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () => _handleBookingNavigation(context, repo),
+                          child: const Text('Book visit'),
+                        ),
+                      ],
+                    );
+                  }
+
+                  return Row(
+                    children: [
+                      Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: AppColors.tealSurface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.primaryTeal, width: 1.5),
+                        ),
+                        child: const Icon(Icons.medical_services_rounded, color: AppColors.primaryTeal, size: 28),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              repo.clinicianName,
+                              style: AppTypography.heading3.copyWith(fontSize: 17),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'General Outpatient Physician • MBBS, MD',
+                              style: AppTypography.bodySmall.copyWith(color: AppColors.mutedInk),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                const Icon(Icons.schedule_rounded, size: 14, color: AppColors.primaryTeal),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _isLoadingSlot
+                                      ? const Text('Checking availability...', style: TextStyle(fontSize: 12))
+                                      : Text(
+                                          _nextSlot != null
+                                              ? 'Next available: ${dateFormat.format(_nextSlot!.startsAt)} at ${timeFormat.format(_nextSlot!.startsAt)}'
+                                              : 'Next available: 09:30 AM today',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.primaryTeal,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        onPressed: () => _handleBookingNavigation(context, repo),
+                        child: const Text('Book visit'),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildThreeSteps(BuildContext context) {
