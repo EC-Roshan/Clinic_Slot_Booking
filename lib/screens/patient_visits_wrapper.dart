@@ -252,7 +252,10 @@ class PatientVisitsRouteWrapper extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(dateStr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.inkBlue)),
+                  Expanded(
+                    child: Text(dateStr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.inkBlue)),
+                  ),
+                  const SizedBox(width: 8),
                   _buildStatusChip(v.status),
                 ],
               ),

@@ -88,14 +88,26 @@ void main() {
       await tester.tap(slot1045);
       await tester.pumpAndSettle();
 
-      // Verify checkmark icon and specific action
+      // Verify checkmark icon and review action
       expect(find.byIcon(Icons.check_rounded), findsOneWidget);
-      expect(find.text('Confirm 10:45 AM'), findsOneWidget);
+      expect(find.textContaining('10:45 AM'), findsWidgets);
 
-      // Confirm booking
-      final confirmBtn = find.byKey(const Key('confirm_booking_button'));
-      await tester.ensureVisible(confirmBtn);
-      await tester.tap(confirmBtn);
+      // Open booking review
+      final reviewBtn = find.byKey(const Key('confirm_booking_button'));
+      await tester.ensureVisible(reviewBtn);
+      await tester.tap(reviewBtn);
+      await tester.pumpAndSettle();
+
+      // Review details and fee breakdown
+      expect(find.text('Review Your Booking'), findsOneWidget);
+      expect(find.text('Consultation fee'), findsOneWidget);
+      expect(find.text('Simulated deposit at booking'), findsOneWidget);
+      expect(find.byKey(const Key('cancellation_cutoff_notice')), findsOneWidget);
+
+      // Confirm with simulated deposit
+      final confirmDepositBtn = find.byKey(const Key('confirm_booking_deposit_action'));
+      await tester.ensureVisible(confirmDepositBtn);
+      await tester.tap(confirmDepositBtn);
       await tester.pumpAndSettle();
 
       // Verifies redirected to My Visit

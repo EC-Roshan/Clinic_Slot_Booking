@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../models/diagnostic.dart';
 import '../models/prescription.dart';
 import '../models/visit.dart';
 import '../services/clinic_repository.dart';
@@ -26,6 +27,7 @@ class _PatientDashboardScreenState extends State<PatientDashboardScreen> {
     final patientId = user?.id ?? repo.currentPatient?.id ?? '';
     final patientVisits = repo.getVisitsForPatient(patientId);
     final patientPrescriptions = repo.getPrescriptionsForPatient(patientId);
+    final patientDiagnostics = repo.getDiagnosticsForPatient(patientId);
     final latestPrescription = patientPrescriptions.firstOrNull;
 
     // Active or upcoming visit (booked, checkedIn, inConsultation)
@@ -190,6 +192,12 @@ class _PatientDashboardScreenState extends State<PatientDashboardScreen> {
                     ],
                   ),
                   const SizedBox(height: 32),
+
+                  // 3B. IN-CLINIC DIAGNOSTICS & REPORTS
+                  if (patientDiagnostics.isNotEmpty) ...[
+                    _buildDiagnosticsCard(context, repo, patientDiagnostics),
+                    const SizedBox(height: 24),
+                  ],
 
                   // 4. RECENT COMPACT VISITS LIST
                   Row(
@@ -698,6 +706,161 @@ class _PatientDashboardScreenState extends State<PatientDashboardScreen> {
           ),
         );
       },
+    );
+  }
+
+  // --- Diagnostics Card & Report Viewer ---
+  Widget _buildDiagnosticsCard(BuildContext context, ClinicRepository repo, List<DiagnosticOrder> diagnostics) {
+    return Card(
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.cardBorder),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: AppColors.tealSurface, borderRadius: BorderRadius.circular(8)),
+                  child: const Icon(Icons.biotech, color: AppColors.primaryTeal, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('In-Clinic Diagnostics & Lab Reports', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      Text('${diagnostics.length} test order(s) on file', style: const TextStyle(fontSize: 12, color: AppColors.mutedInk)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            ...diagnostics.map((d) {
+              final isReleased = d.status == DiagnosticStatus.released;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isReleased ? AppColors.tealSurface : AppColors.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: isReleased ? AppColors.primaryTeal.withValues(alpha: 0.3) : AppColors.surfaceBorder),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(d.testName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const SizedBox(height: 2),
+                          Text(
+                            isReleased ? '✓ Report Released' : 'Status: ${d.status.name.toUpperCase()}',
+                            style: TextStyle(fontSize: 11, color: isReleased ? AppColors.deepTeal : AppColors.mutedInk, fontWeight: isReleased ? FontWeight.bold : FontWeight.normal),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isReleased)
+                      FilledButton.tonal(
+                        key: Key('view_report_button_${d.id}'),
+                        onPressed: () => _showDiagnosticReportModal(context, repo, d),
+                        child: const Text('View Report'),
+                      )
+                    else
+                      Text('₹${d.price}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.mutedInk)),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showDiagnosticReportModal(BuildContext context, ClinicRepository repo, DiagnosticOrder order) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.verified, color: AppColors.primaryTeal, size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text(order.testName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Patient: ${order.patientName}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text('Released: ${DateFormat("MMM d, yyyy · hh:mm a").format(order.releasedAt ?? repo.clock())}', style: const TextStyle(fontSize: 12, color: AppColors.mutedInk)),
+                const Divider(height: 20),
+                const Text('LAB SUMMARY:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryTeal)),
+                const SizedBox(height: 4),
+                Text(order.reportSummary ?? 'Standard biological range.', style: const TextStyle(fontSize: 13, height: 1.3)),
+                const SizedBox(height: 12),
+                if (order.testMetrics != null) ...[
+                  const Text('TEST METRICS:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryTeal)),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: AppColors.surfaceSubtle, borderRadius: BorderRadius.circular(8)),
+                    child: Column(
+                      children: order.testMetrics!.entries.map((e) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(e.key, style: const TextStyle(fontSize: 12)),
+                              Text(e.value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                const Text('• Verified by Apollo Clinic Diagnostics Laboratory QC', style: TextStyle(fontSize: 11, color: AppColors.mutedInk)),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          FilledButton.icon(
+            key: const Key('report_book_followup_button'),
+            icon: const Icon(Icons.calendar_today, size: 16),
+            label: const Text('Book Follow-Up'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PatientBookingRouteWrapper(
+                    preselectedClinicianId: repo.clinicianId,
+                    initialDate: repo.clock().add(const Duration(days: 3)),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 }

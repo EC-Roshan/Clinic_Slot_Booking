@@ -4,11 +4,18 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 import 'package:uuid/uuid.dart';
+
 import '../models/auth_user.dart';
 import '../models/clinic.dart';
+import '../models/deposit.dart';
+import '../models/diagnostic.dart';
+import '../models/preparation.dart';
 import '../models/prescription.dart';
+import '../models/schedule_block.dart';
 import '../models/slot.dart';
 import '../models/visit.dart';
+import '../models/visit_type.dart';
+import '../models/waitlist.dart';
 
 class BookingResult {
   final bool success;
@@ -57,29 +64,13 @@ class ClinicRepository extends ChangeNotifier {
   final String clinicianId = 'b0000000-0000-0000-0000-000000000001';
   final String clinicianName = 'Dr Meera';
 
-  Slot? findSlot(String slotId) {
-    try {
-      return _slots.firstWhere((s) => s.id == slotId);
-    } catch (_) {
-      return null;
-    }
-  }
+  // Configurable Deposit & Cutoff Settings
+  int depositAmount = 50;
+  int cancellationCutoffHours = 2;
 
-  // Secure Password Hashing (Prevents storing raw passwords)
-  static String hashPassword(String password) {
-    final bytes = utf8.encode('apollo_salt_2026_$password');
-    int h1 = 0x811c9dc5;
-    int h2 = 0x27d4eb2f;
-    int h3 = 0x61c88647;
-    int h4 = 0x1a2e3b4c;
-    for (final b in bytes) {
-      h1 = (h1 ^ b) * 0x01000193 & 0xFFFFFFFF;
-      h2 = (h2 ^ (b + 17)) * 0x01000193 & 0xFFFFFFFF;
-      h3 = (h3 ^ (b + 43)) * 0x01000193 & 0xFFFFFFFF;
-      h4 = (h4 ^ (b + 71)) * 0x01000193 & 0xFFFFFFFF;
-    }
-    return '${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}${h3.toRadixString(16).padLeft(8, '0')}${h4.toRadixString(16).padLeft(8, '0')}';
-  }
+  // Working Hours (IST hours: 09:00 to 17:00)
+  int workingHoursStart = 9;
+  int workingHoursEnd = 17;
 
   // Preconfigured Synthetic Accounts
   static final AuthUser defaultReceptionUser = AuthUser(
@@ -99,54 +90,69 @@ class ClinicRepository extends ChangeNotifier {
   );
 
   static final AuthUser defaultRoshanUser = AuthUser(
-    id: 'c0000000-0000-0000-0000-000000000001',
+    id: 'p0000000-0000-0000-0000-000000000001',
     email: 'roshan@example.com',
     displayName: 'Roshan Maddeshiya',
     role: UserRole.patient,
-    phone: '+919876543210',
+    phone: '+91 98765 43210',
     passwordHash: hashPassword('Roshan#2026'),
   );
 
   static final AuthUser defaultAmanUser = AuthUser(
-    id: 'c0000000-0000-0000-0000-000000000002',
+    id: 'p0000000-0000-0000-0000-000000000002',
     email: 'aman@example.com',
-    displayName: 'Aman Kumar',
+    displayName: 'Aman Sharma',
     role: UserRole.patient,
-    phone: '+919876543211',
+    phone: '+91 91234 56789',
     passwordHash: hashPassword('Aman#2026'),
   );
 
-  // Seeded synthetic patients
   static const PatientUser roshan = PatientUser(
-    id: 'c0000000-0000-0000-0000-000000000001',
+    id: 'p0000000-0000-0000-0000-000000000001',
     fullName: 'Roshan Maddeshiya',
     email: 'roshan@example.com',
-    phone: '+919876543210',
+    phone: '+91 98765 43210',
   );
 
   static const PatientUser aman = PatientUser(
-    id: 'c0000000-0000-0000-0000-000000000002',
-    fullName: 'Aman Kumar',
+    id: 'p0000000-0000-0000-0000-000000000002',
+    fullName: 'Aman Sharma',
     email: 'aman@example.com',
-    phone: '+919876543211',
+    phone: '+91 91234 56789',
   );
 
-  // In-memory accounts storage
+  static String hashPassword(String password) {
+    final bytes = utf8.encode('apollo_salt_2026_$password');
+    int h1 = 0x811c9dc5;
+    int h2 = 0x27d4eb2f;
+    int h3 = 0x61c88647;
+    int h4 = 0x1a2e3b4c;
+    for (final b in bytes) {
+      h1 = (h1 ^ b) * 0x01000193 & 0xFFFFFFFF;
+      h2 = (h2 ^ (b + 17)) * 0x01000193 & 0xFFFFFFFF;
+      h3 = (h3 ^ (b + 43)) * 0x01000193 & 0xFFFFFFFF;
+      h4 = (h4 ^ (b + 71)) * 0x01000193 & 0xFFFFFFFF;
+    }
+    return '${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}${h3.toRadixString(16).padLeft(8, '0')}${h4.toRadixString(16).padLeft(8, '0')}';
+  }
+
   final List<AuthUser> _accounts = [];
-  List<AuthUser> get accounts => List.unmodifiable(_accounts);
   List<AuthUser> get allAccounts => List.unmodifiable(_accounts);
 
-  // In-memory storage for high-fidelity state management & fallback
+  // In-Memory Storage
   final List<Slot> _slots = [];
-  final Map<String, Visit> _activeVisitsBySlot = {}; // Enforces 1 active visit per slot
+  final Map<String, Visit> _activeVisitsBySlot = {};
   final Map<String, Visit> _allVisitsById = {};
   final Map<String, BookingResult> _idempotencyStore = {};
-
-  // Prescriptions state: Keyed by prescription ID, also cached by visitId
   final Map<String, Prescription> _prescriptionsById = {};
-  List<Prescription> get allPrescriptions => _prescriptionsById.values.toList();
+  final List<DepositEvent> _depositEvents = [];
+  final List<AuditEntry> _auditLog = [];
+  final List<ScheduleBlock> _scheduleBlocks = [];
+  final List<WaitlistEntry> _waitlistEntries = [];
+  final List<WaitlistOffer> _waitlistOffers = [];
+  final List<DiagnosticOrder> _diagnosticOrders = [];
 
-  // Live Queue & Delay State
+  // Live Queue Delay State
   int _queueDelayMinutes = 0;
   int get queueDelayMinutes => _queueDelayMinutes;
 
@@ -176,8 +182,6 @@ class ClinicRepository extends ChangeNotifier {
       ]);
     }
 
-    // Generate 7 consecutive days starting from base date
-    // Mon 30 Nov 2026 is our reference benchmark date
     final baseDate = clock();
     final startDate = DateTime.utc(baseDate.year, baseDate.month, baseDate.day);
 
@@ -191,48 +195,50 @@ class ClinicRepository extends ChangeNotifier {
       // 11:00 AM IST = 05:30 UTC
       // 11:15 AM IST = 05:45 UTC
       // 11:30 AM IST = 06:00 UTC
-      // 02:00 PM IST = 08:30 UTC (Afternoon)
-      // 02:15 PM IST = 08:45 UTC (Afternoon)
-      // 02:30 PM IST = 09:00 UTC (Afternoon)
-      final times = [
-        {'startH': 4, 'startM': 0, 'endH': 4, 'endM': 15},   // 09:30 AM IST
-        {'startH': 5, 'startM': 0, 'endH': 5, 'endM': 15},   // 10:30 AM IST
-        {'startH': 5, 'startM': 15, 'endH': 5, 'endM': 30},  // 10:45 AM IST
-        {'startH': 5, 'startM': 30, 'endH': 5, 'endM': 45},  // 11:00 AM IST
-        {'startH': 5, 'startM': 45, 'endH': 6, 'endM': 0},   // 11:15 AM IST
-        {'startH': 6, 'startM': 0, 'endH': 6, 'endM': 15},   // 11:30 AM IST
-        {'startH': 8, 'startM': 30, 'endH': 8, 'endM': 45},  // 02:00 PM IST
-        {'startH': 8, 'startM': 45, 'endH': 9, 'endM': 0},   // 02:15 PM IST
-        {'startH': 9, 'startM': 0, 'endH': 9, 'endM': 15},   // 02:30 PM IST
+      // 11:45 AM IST = 06:15 UTC
+      final slotTimes = [
+        const Duration(hours: 4, minutes: 0),
+        const Duration(hours: 5, minutes: 0),
+        const Duration(hours: 5, minutes: 15),
+        const Duration(hours: 5, minutes: 30),
+        const Duration(hours: 5, minutes: 45),
+        const Duration(hours: 6, minutes: 0),
+        const Duration(hours: 6, minutes: 15),
       ];
 
-      for (int i = 0; i < times.length; i++) {
-        final t = times[i];
-        final id = (dayOffset == 0 && i < 7)
+      for (int i = 0; i < slotTimes.length; i++) {
+        final start = date.add(slotTimes[i]);
+        final slotId = dayOffset == 0
             ? 'd0000000-0000-0000-0000-00000000000${i + 1}'
-            : 'slot-day$dayOffset-time$i';
+            : 'slot-day$dayOffset-00${i + 1}';
 
-        _slots.add(Slot(
-          id: id,
-          clinicId: clinic.id,
-          clinicianId: clinicianId,
-          startsAt: DateTime.utc(date.year, date.month, date.day, t['startH'] as int, t['startM'] as int),
-          endsAt: DateTime.utc(date.year, date.month, date.day, t['endH'] as int, t['endM'] as int),
-          isBooked: false,
-        ));
+        _slots.add(
+          Slot(
+            id: slotId,
+            clinicId: clinic.id,
+            clinicianId: clinicianId,
+            startsAt: start,
+            endsAt: start.add(const Duration(minutes: 15)),
+            isBooked: false,
+          ),
+        );
       }
     }
   }
 
-  // --- Local Persistence (Shared across refreshes) ---
-
-  static const _prefVisitsKey = 'apollo_clinic_visits_v1';
-  static const _prefDelayKey = 'apollo_clinic_delay_v1';
-  static const _prefPausedKey = 'apollo_clinic_paused_v1';
-  static const _prefPatientKey = 'apollo_clinic_patient_v1';
-  static const _prefSessionKey = 'apollo_clinic_session_v2';
-  static const _prefAccountsKey = 'apollo_clinic_accounts_v2';
-  static const _prefPrescriptionsKey = 'apollo_clinic_prescriptions_v1';
+  // --- Persistence Keys ---
+  static const _prefVisitsKey = 'apollo_clinic_visits_v3';
+  static const _prefDelayKey = 'apollo_clinic_delay_v2';
+  static const _prefPausedKey = 'apollo_clinic_paused_v2';
+  static const _prefPatientKey = 'apollo_clinic_patient_v2';
+  static const _prefSessionKey = 'apollo_clinic_session_v3';
+  static const _prefAccountsKey = 'apollo_clinic_accounts_v3';
+  static const _prefPrescriptionsKey = 'apollo_clinic_prescriptions_v2';
+  static const _prefDepositEventsKey = 'apollo_clinic_deposit_events_v1';
+  static const _prefAuditKey = 'apollo_clinic_audit_v1';
+  static const _prefBlocksKey = 'apollo_clinic_blocks_v1';
+  static const _prefWaitlistKey = 'apollo_clinic_waitlist_v1';
+  static const _prefDiagnosticsKey = 'apollo_clinic_diagnostics_v1';
 
   Future<void> _saveToStorage() async {
     try {
@@ -242,15 +248,27 @@ class ClinicRepository extends ChangeNotifier {
       await prefs.setInt(_prefDelayKey, _queueDelayMinutes);
       await prefs.setBool(_prefPausedKey, _isQueuePaused);
 
-      // Save prescriptions
       final rxJson = _prescriptionsById.values.map((p) => p.toJson()).toList();
       await prefs.setString(_prefPrescriptionsKey, jsonEncode(rxJson));
 
-      // Save accounts list (safely contains hashed passwords, not plain text)
       final accountsJson = _accounts.map((a) => a.toJson()).toList();
       await prefs.setString(_prefAccountsKey, jsonEncode(accountsJson));
 
-      // Save current user session
+      final depEventsJson = _depositEvents.map((e) => e.toJson()).toList();
+      await prefs.setString(_prefDepositEventsKey, jsonEncode(depEventsJson));
+
+      final auditJson = _auditLog.map((a) => a.toJson()).toList();
+      await prefs.setString(_prefAuditKey, jsonEncode(auditJson));
+
+      final blocksJson = _scheduleBlocks.map((b) => b.toJson()).toList();
+      await prefs.setString(_prefBlocksKey, jsonEncode(blocksJson));
+
+      final waitlistJson = _waitlistEntries.map((w) => w.toJson()).toList();
+      await prefs.setString(_prefWaitlistKey, jsonEncode(waitlistJson));
+
+      final diagJson = _diagnosticOrders.map((d) => d.toJson()).toList();
+      await prefs.setString(_prefDiagnosticsKey, jsonEncode(diagJson));
+
       if (_currentUser != null) {
         await prefs.setString(_prefSessionKey, jsonEncode(_currentUser!.toJson()));
       } else {
@@ -262,16 +280,13 @@ class ClinicRepository extends ChangeNotifier {
       } else {
         await prefs.remove(_prefPatientKey);
       }
-    } catch (_) {
-      // Local storage unavailable in headless test runners
-    }
+    } catch (_) {}
   }
 
   Future<void> _loadFromStorage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
 
-      // Restore accounts
       final accountsStr = prefs.getString(_prefAccountsKey);
       if (accountsStr != null) {
         final list = jsonDecode(accountsStr) as List;
@@ -286,7 +301,6 @@ class ClinicRepository extends ChangeNotifier {
         }
       }
 
-      // Restore user session
       final sessionStr = prefs.getString(_prefSessionKey);
       if (sessionStr != null) {
         _currentUser = AuthUser.fromJson(jsonDecode(sessionStr) as Map<String, dynamic>);
@@ -318,7 +332,6 @@ class ClinicRepository extends ChangeNotifier {
       _queueDelayMinutes = prefs.getInt(_prefDelayKey) ?? 0;
       _isQueuePaused = prefs.getBool(_prefPausedKey) ?? false;
 
-      // Restore prescriptions
       final rxStr = prefs.getString(_prefPrescriptionsKey);
       if (rxStr != null) {
         final list = jsonDecode(rxStr) as List;
@@ -328,18 +341,188 @@ class ClinicRepository extends ChangeNotifier {
         }
       }
 
-      final patientStr = prefs.getString(_prefPatientKey);
-      if (patientStr != null && _currentPatient == null) {
-        _currentPatient = PatientUser.fromJson(jsonDecode(patientStr) as Map<String, dynamic>);
+      final depEventsStr = prefs.getString(_prefDepositEventsKey);
+      if (depEventsStr != null) {
+        final list = jsonDecode(depEventsStr) as List;
+        _depositEvents.clear();
+        for (final item in list) {
+          _depositEvents.add(DepositEvent.fromJson(item as Map<String, dynamic>));
+        }
       }
+
+      final auditStr = prefs.getString(_prefAuditKey);
+      if (auditStr != null) {
+        final list = jsonDecode(auditStr) as List;
+        _auditLog.clear();
+        for (final item in list) {
+          _auditLog.add(AuditEntry.fromJson(item as Map<String, dynamic>));
+        }
+      }
+
+      final blocksStr = prefs.getString(_prefBlocksKey);
+      if (blocksStr != null) {
+        final list = jsonDecode(blocksStr) as List;
+        _scheduleBlocks.clear();
+        for (final item in list) {
+          _scheduleBlocks.add(ScheduleBlock.fromJson(item as Map<String, dynamic>));
+        }
+      }
+
+      final waitlistStr = prefs.getString(_prefWaitlistKey);
+      if (waitlistStr != null) {
+        final list = jsonDecode(waitlistStr) as List;
+        _waitlistEntries.clear();
+        for (final item in list) {
+          _waitlistEntries.add(WaitlistEntry.fromJson(item as Map<String, dynamic>));
+        }
+      }
+
+      final diagStr = prefs.getString(_prefDiagnosticsKey);
+      if (diagStr != null) {
+        final list = jsonDecode(diagStr) as List;
+        _diagnosticOrders.clear();
+        for (final item in list) {
+          _diagnosticOrders.add(DiagnosticOrder.fromJson(item as Map<String, dynamic>));
+        }
+      }
+
       notifyListeners();
+    } catch (_) {}
+  }
+
+  // --- Deposit Policy Settings ---
+  void updateDepositSettings({int? amount, int? cutoffHours}) {
+    if (amount != null) depositAmount = amount;
+    if (cutoffHours != null) cancellationCutoffHours = cutoffHours;
+    notifyListeners();
+  }
+
+  // --- Schedule Controls & Blocks ---
+  List<ScheduleBlock> get scheduleBlocks => List.unmodifiable(_scheduleBlocks);
+
+  bool isIntervalBlocked(DateTime start, DateTime end, String clinicianId) {
+    return _scheduleBlocks.any((b) => b.clinicianId == clinicianId && b.overlapsWith(start, end));
+  }
+
+  ScheduleBlock? getBlockForSlot(Slot slot) {
+    try {
+      return _scheduleBlocks.firstWhere(
+        (b) => b.clinicianId == slot.clinicianId && b.overlapsWith(slot.startsAt, slot.endsAt),
+      );
     } catch (_) {
-      // Local storage unavailable in headless test runners
+      return null;
     }
   }
 
-  // --- Authentication ---
+  List<Visit> previewAffectedVisitsForBlock({
+    required DateTime start,
+    required DateTime end,
+    required String clinicianId,
+  }) {
+    return _allVisitsById.values.where((v) {
+      if (v.status == VisitStatus.cancelled || v.status == VisitStatus.completed) return false;
+      final slot = getSlotById(v.slotId);
+      if (slot == null || slot.clinicianId != clinicianId) return false;
+      return slot.startsAt.isBefore(end) && slot.endsAt.isAfter(start);
+    }).toList();
+  }
 
+  ScheduleBlock addScheduleBlock({
+    required String clinicianId,
+    required DateTime start,
+    required DateTime end,
+    required String reason,
+    String actor = 'Reception',
+  }) {
+    final block = ScheduleBlock(
+      id: _uuid.v4(),
+      clinicianId: clinicianId,
+      startTime: start,
+      endTime: end,
+      reason: reason,
+      createdAt: clock(),
+    );
+    _scheduleBlocks.add(block);
+
+    _recordAudit(
+      visitId: '',
+      actor: actor,
+      action: 'add_schedule_block',
+      details: 'Blocked $reason from ${start.toIso8601String()} to ${end.toIso8601String()}',
+    );
+
+    _saveToStorage();
+    notifyListeners();
+    return block;
+  }
+
+  void removeScheduleBlock(String blockId, {String actor = 'Reception'}) {
+    _scheduleBlocks.removeWhere((b) => b.id == blockId);
+    _recordAudit(
+      visitId: '',
+      actor: actor,
+      action: 'remove_schedule_block',
+      details: 'Removed block ID $blockId',
+    );
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  // --- Audit Log ---
+  List<AuditEntry> getAuditEntriesForVisit(String visitId) {
+    return _auditLog.where((a) => a.visitId == visitId).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  }
+
+  List<AuditEntry> get allAuditLogs => List.unmodifiable(_auditLog);
+
+  void _recordAudit({
+    required String visitId,
+    required String actor,
+    required String action,
+    required String details,
+  }) {
+    _auditLog.add(
+      AuditEntry(
+        id: _uuid.v4(),
+        visitId: visitId,
+        actor: actor,
+        action: action,
+        timestamp: clock(),
+        details: details,
+      ),
+    );
+  }
+
+  // --- Deposit Event Log ---
+  List<DepositEvent> getDepositEventsForVisit(String visitId) {
+    return _depositEvents.where((e) => e.visitId == visitId).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  }
+
+  void _recordDepositEvent({
+    required String visitId,
+    required String patientId,
+    required DepositEventType type,
+    required int amount,
+    required String note,
+    String actor = 'system',
+  }) {
+    _depositEvents.add(
+      DepositEvent(
+        id: _uuid.v4(),
+        visitId: visitId,
+        patientId: patientId,
+        type: type,
+        amount: amount,
+        timestamp: clock(),
+        note: note,
+        actor: actor,
+      ),
+    );
+  }
+
+  // --- Authentication ---
   AuthResult login({
     required String email,
     required String password,
@@ -361,25 +544,22 @@ class ClinicRepository extends ChangeNotifier {
     if (user.id.isEmpty) {
       return const AuthResult(
         success: false,
-        message: 'No account found with this email. Please check your spelling or register.',
+        message: 'No account found for this email address.',
       );
     }
 
     if (expectedRole != null && user.role != expectedRole) {
-      final expectedName = expectedRole == UserRole.doctor
-          ? 'Doctor Portal'
-          : (expectedRole == UserRole.reception ? 'Reception Desk' : 'Patient Portal');
       return AuthResult(
         success: false,
-        message: 'This account belongs to a different portal. Please sign in via the $expectedName.',
+        message: 'Role mismatch. Expected ${expectedRole.name}.',
       );
     }
 
-    final hash = hashPassword(cleanPass);
-    if (user.passwordHash != hash) {
+    final computedHash = hashPassword(cleanPass);
+    if (user.passwordHash != null && user.passwordHash != computedHash) {
       return const AuthResult(
         success: false,
-        message: 'Incorrect password. Please verify your credentials and try again.',
+        message: 'Incorrect password. Please try again.',
       );
     }
 
@@ -397,12 +577,7 @@ class ClinicRepository extends ChangeNotifier {
 
     _saveToStorage();
     notifyListeners();
-
-    return AuthResult(
-      success: true,
-      message: 'Signed in successfully.',
-      user: user,
-    );
+    return AuthResult(success: true, message: 'Signed in successfully.', user: user);
   }
 
   AuthResult registerPatient({
@@ -411,46 +586,21 @@ class ClinicRepository extends ChangeNotifier {
     required String password,
     String? phone,
   }) {
-    final cleanName = fullName.trim();
     final cleanEmail = email.trim().toLowerCase();
-    final cleanPass = password.trim();
-
-    if (cleanName.isEmpty) {
+    if (_accounts.any((a) => a.email.toLowerCase() == cleanEmail)) {
       return const AuthResult(
         success: false,
-        message: 'Full name is required.',
-      );
-    }
-
-    if (cleanEmail.isEmpty || !cleanEmail.contains('@') || !cleanEmail.contains('.')) {
-      return const AuthResult(
-        success: false,
-        message: 'Please enter a valid email address.',
-      );
-    }
-
-    if (cleanPass.length < 6) {
-      return const AuthResult(
-        success: false,
-        message: 'Password must be at least 6 characters long.',
-      );
-    }
-
-    final exists = _accounts.any((u) => u.email.toLowerCase() == cleanEmail);
-    if (exists) {
-      return const AuthResult(
-        success: false,
-        message: 'An account with this email already exists. Please sign in instead.',
+        message: 'An account with this email already exists.',
       );
     }
 
     final newPatient = AuthUser(
       id: _uuid.v4(),
       email: cleanEmail,
-      displayName: cleanName,
+      displayName: fullName.trim(),
       role: UserRole.patient,
       phone: phone?.trim(),
-      passwordHash: hashPassword(cleanPass),
+      passwordHash: hashPassword(password.trim()),
     );
 
     _accounts.add(newPatient);
@@ -464,12 +614,7 @@ class ClinicRepository extends ChangeNotifier {
 
     _saveToStorage();
     notifyListeners();
-
-    return AuthResult(
-      success: true,
-      message: 'Account created successfully.',
-      user: newPatient,
-    );
+    return AuthResult(success: true, message: 'Account created successfully.', user: newPatient);
   }
 
   void signIn(PatientUser patient) {
@@ -534,7 +679,6 @@ class ClinicRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Filter visits for a specific patient
   List<Visit> getVisitsForPatient(String patientId) {
     return _allVisitsById.values
         .where((v) => v.patientId == patientId)
@@ -543,7 +687,6 @@ class ClinicRepository extends ChangeNotifier {
   }
 
   // --- Slots & Availability ---
-
   Future<List<Slot>> getAvailableSlots({DateTime? date}) async {
     final targetDate = date ?? clock();
 
@@ -552,44 +695,50 @@ class ClinicRepository extends ChangeNotifier {
           s.startsAt.month == targetDate.month &&
           s.startsAt.day == targetDate.day;
     }).map((s) {
-      final isBooked = _activeVisitsBySlot.containsKey(s.id);
-      return s.copyWith(isBooked: isBooked);
+      final isOccupied = _activeVisitsBySlot.containsKey(s.id);
+      final isBlocked = isIntervalBlocked(s.startsAt, s.endsAt, s.clinicianId);
+      return s.copyWith(isBooked: isOccupied || isBlocked);
     }).toList();
   }
 
   List<Slot> getAllSlots() {
     return _slots.map((s) {
-      final isBooked = _activeVisitsBySlot.containsKey(s.id);
-      return s.copyWith(isBooked: isBooked);
+      final isOccupied = _activeVisitsBySlot.containsKey(s.id);
+      final isBlocked = isIntervalBlocked(s.startsAt, s.endsAt, s.clinicianId);
+      return s.copyWith(isBooked: isOccupied || isBlocked);
     }).toList();
   }
 
   Slot? getSlotById(String slotId) {
     try {
       final slot = _slots.firstWhere((s) => s.id == slotId);
-      final isBooked = _activeVisitsBySlot.containsKey(slot.id);
-      return slot.copyWith(isBooked: isBooked);
+      final isOccupied = _activeVisitsBySlot.containsKey(slot.id);
+      final isBlocked = isIntervalBlocked(slot.startsAt, slot.endsAt, slot.clinicianId);
+      return slot.copyWith(isBooked: isOccupied || isBlocked);
     } catch (_) {
       return null;
     }
   }
 
-  // --- Booking Operations with Strict Concurrency & Invariants ---
+  Slot? findSlot(String slotId) => getSlotById(slotId);
 
+  // --- Booking Operations ---
   Future<BookingResult> bookAppointment({
     required String slotId,
     required String patientId,
     DateTime? leaveBy,
+    VisitType visitType = VisitType.firstConsultation,
+    bool applyDeposit = true,
+    String? linkedPriorVisitId,
+    String? reasonForVisit,
     String? idempotencyKey,
   }) async {
     final key = idempotencyKey ?? _uuid.v4();
 
-    // Check idempotency replay
     if (_idempotencyStore.containsKey(key)) {
       return _idempotencyStore[key]!;
     }
 
-    // Local atomic transaction handling (mirrors PostgreSQL UNIQUE index invariant)
     final targetSlotIndex = _slots.indexWhere((s) => s.id == slotId);
     if (targetSlotIndex == -1) {
       return const BookingResult(
@@ -599,10 +748,22 @@ class ClinicRepository extends ChangeNotifier {
       );
     }
 
+    final slot = _slots[targetSlotIndex];
+
+    // Check if slot overlaps with any schedule block
+    if (isIntervalBlocked(slot.startsAt, slot.endsAt, slot.clinicianId)) {
+      final block = getBlockForSlot(slot);
+      return BookingResult(
+        success: false,
+        conflict: true,
+        message: 'Unavailable: Clinician schedule blocked (${block?.reason ?? 'Schedule Break'})',
+      );
+    }
+
     // Check if slot already has an active occupying visit
     if (_activeVisitsBySlot.containsKey(slotId)) {
       final alternatives = _slots
-          .where((s) => s.id != slotId && !_activeVisitsBySlot.containsKey(s.id))
+          .where((s) => s.id != slotId && !_activeVisitsBySlot.containsKey(s.id) && !isIntervalBlocked(s.startsAt, s.endsAt, s.clinicianId))
           .toList();
 
       return BookingResult(
@@ -613,13 +774,34 @@ class ClinicRepository extends ChangeNotifier {
       );
     }
 
-    // Determine patient name
     final patientName = _currentPatient?.fullName ??
         (patientId == roshan.id ? roshan.fullName : (patientId == aman.id ? aman.fullName : 'Patient'));
     final patientEmail = _currentPatient?.email ??
         (patientId == roshan.id ? roshan.email : (patientId == aman.id ? aman.email : 'patient@example.com'));
 
-    // Commit booking
+    final feeConfig = VisitTypeConfig.forType(visitType);
+    final depAmount = applyDeposit ? depositAmount : 0;
+    final remainingAmount = feeConfig.fee - depAmount;
+    final cutoffTime = slot.startsAt.subtract(Duration(hours: cancellationCutoffHours));
+
+    final policy = DepositPolicy(
+      depositAmount: depAmount,
+      cancellationCutoffHours: cancellationCutoffHours,
+    );
+
+    final breakdown = FeeBreakdown(
+      consultationFee: feeConfig.fee,
+      depositAmount: depAmount,
+      remainingClinicAmount: remainingAmount,
+      cancellationCutoffTime: cutoffTime,
+    );
+
+    final prep = VisitPreparation(
+      status: PreparationStatus.stillPending,
+      checklist: VisitPreparation.defaultChecklist(),
+      reasonForVisit: reasonForVisit,
+    );
+
     final newVisit = Visit(
       id: _uuid.v4(),
       slotId: slotId,
@@ -627,7 +809,13 @@ class ClinicRepository extends ChangeNotifier {
       patientName: patientName,
       patientEmail: patientEmail,
       status: VisitStatus.booked,
+      visitType: visitType,
+      depositStatus: applyDeposit ? DepositStatus.held : DepositStatus.none,
+      depositPolicy: policy,
+      feeBreakdown: breakdown,
+      preparation: prep,
       leaveBy: leaveBy,
+      linkedPriorVisitId: linkedPriorVisitId,
       revision: 1,
       createdAt: clock().toUtc(),
     );
@@ -635,6 +823,24 @@ class ClinicRepository extends ChangeNotifier {
     _activeVisitsBySlot[slotId] = newVisit;
     _allVisitsById[newVisit.id] = newVisit;
     _slots[targetSlotIndex] = _slots[targetSlotIndex].copyWith(isBooked: true);
+
+    if (applyDeposit) {
+      _recordDepositEvent(
+        visitId: newVisit.id,
+        patientId: patientId,
+        type: DepositEventType.held,
+        amount: depAmount,
+        note: 'Simulated deposit of ₹$depAmount held at booking. Cancel by ${_formatCutoff(cutoffTime)} for full refund.',
+        actor: 'patient',
+      );
+    }
+
+    _recordAudit(
+      visitId: newVisit.id,
+      actor: patientName,
+      action: 'book_appointment',
+      details: 'Booked ${feeConfig.name} at slot $slotId with ₹$depAmount simulated deposit.',
+    );
 
     final result = BookingResult(
       success: true,
@@ -649,8 +855,15 @@ class ClinicRepository extends ChangeNotifier {
     return result;
   }
 
-  // --- Rescheduling (Atomic Swap with Full Rollback on Collision) ---
+  String _formatCutoff(DateTime cutoff) {
+    final ist = cutoff.add(const Duration(hours: 5, minutes: 30));
+    final hour = ist.hour > 12 ? ist.hour - 12 : (ist.hour == 0 ? 12 : ist.hour);
+    final ampm = ist.hour >= 12 ? 'PM' : 'AM';
+    final minuteStr = ist.minute.toString().padLeft(2, '0');
+    return '$hour:$minuteStr $ampm';
+  }
 
+  // --- Rescheduling ---
   Future<BookingResult> rescheduleVisit({
     required String visitId,
     required String targetSlotId,
@@ -673,9 +886,16 @@ class ClinicRepository extends ChangeNotifier {
       );
     }
 
-    // Check if target slot is already occupied
+    if (isIntervalBlocked(targetSlot.startsAt, targetSlot.endsAt, targetSlot.clinicianId)) {
+      return BookingResult(
+        success: false,
+        conflict: true,
+        message: 'Target slot is blocked by clinician schedule',
+        visit: existingVisit,
+      );
+    }
+
     if (_activeVisitsBySlot.containsKey(targetSlotId)) {
-      // PRESERVE original booking! Target slot conflict.
       final alternatives = _slots
           .where((s) => s.id != targetSlotId && !_activeVisitsBySlot.containsKey(s.id))
           .toList();
@@ -684,22 +904,55 @@ class ClinicRepository extends ChangeNotifier {
         success: false,
         conflict: true,
         message: 'Target slot was just booked by another patient',
-        visit: existingVisit, // Original visit preserved!
+        visit: existingVisit,
         alternatives: alternatives,
       );
     }
 
-    // Atomic Move: Release old slot and acquire new slot together
+    // Atomic Move
     final oldSlotId = existingVisit.slotId;
     _activeVisitsBySlot.remove(oldSlotId);
 
+    // Update cancellation cutoff for target slot while keeping deposit amount immutable
+    final newCutoff = targetSlot.startsAt.subtract(
+      Duration(hours: existingVisit.depositPolicy?.cancellationCutoffHours ?? cancellationCutoffHours),
+    );
+
+    final updatedBreakdown = existingVisit.feeBreakdown != null
+        ? FeeBreakdown(
+            consultationFee: existingVisit.feeBreakdown!.consultationFee,
+            depositAmount: existingVisit.feeBreakdown!.depositAmount,
+            remainingClinicAmount: existingVisit.feeBreakdown!.remainingClinicAmount,
+            cancellationCutoffTime: newCutoff,
+          )
+        : null;
+
     final updatedVisit = existingVisit.copyWith(
       slotId: targetSlotId,
+      feeBreakdown: updatedBreakdown,
       revision: existingVisit.revision + 1,
     );
 
     _activeVisitsBySlot[targetSlotId] = updatedVisit;
     _allVisitsById[visitId] = updatedVisit;
+
+    if (existingVisit.depositStatus == DepositStatus.held) {
+      _recordDepositEvent(
+        visitId: visitId,
+        patientId: existingVisit.patientId,
+        type: DepositEventType.transferred,
+        amount: existingVisit.feeBreakdown?.depositAmount ?? 50,
+        note: 'Deposit transferred to new slot ${_formatCutoff(targetSlot.startsAt)}. Cutoff updated to ${_formatCutoff(newCutoff)}.',
+        actor: 'patient',
+      );
+    }
+
+    _recordAudit(
+      visitId: visitId,
+      actor: existingVisit.patientName,
+      action: 'reschedule_appointment',
+      details: 'Moved from slot $oldSlotId to $targetSlotId.',
+    );
 
     _saveToStorage();
     notifyListeners();
@@ -712,11 +965,10 @@ class ClinicRepository extends ChangeNotifier {
     );
   }
 
-  // --- Visit Lifecycle Actions (Reception & Clinician) ---
-
+  // --- Visit Lifecycle Actions ---
   bool checkInPatient(String visitId) {
     final visit = _allVisitsById[visitId];
-    if (visit == null || visit.status != VisitStatus.booked) return false;
+    if (visit == null || (visit.status != VisitStatus.booked && visit.status != VisitStatus.noShow)) return false;
 
     final updated = visit.copyWith(
       status: VisitStatus.checkedIn,
@@ -726,6 +978,14 @@ class ClinicRepository extends ChangeNotifier {
 
     _allVisitsById[visitId] = updated;
     _activeVisitsBySlot[updated.slotId] = updated;
+
+    _recordAudit(
+      visitId: visitId,
+      actor: 'Reception',
+      action: 'check_in',
+      details: 'Patient arrived and checked in at ${clock().toIso8601String()}',
+    );
+
     _saveToStorage();
     notifyListeners();
     return true;
@@ -735,11 +995,8 @@ class ClinicRepository extends ChangeNotifier {
     final visit = _allVisitsById[visitId];
     if (visit == null || visit.status != VisitStatus.checkedIn) return false;
 
-    // Invariant: Allow one consultation in progress at a time!
     final hasActiveConsultation = _allVisitsById.values.any((v) => v.status == VisitStatus.inConsultation);
-    if (hasActiveConsultation) {
-      return false;
-    }
+    if (hasActiveConsultation) return false;
 
     final updated = visit.copyWith(
       status: VisitStatus.inConsultation,
@@ -749,6 +1006,14 @@ class ClinicRepository extends ChangeNotifier {
 
     _allVisitsById[visitId] = updated;
     _activeVisitsBySlot[updated.slotId] = updated;
+
+    _recordAudit(
+      visitId: visitId,
+      actor: clinicianName,
+      action: 'start_consultation',
+      details: 'Consultation initiated.',
+    );
+
     _saveToStorage();
     notifyListeners();
     return true;
@@ -758,38 +1023,604 @@ class ClinicRepository extends ChangeNotifier {
     final visit = _allVisitsById[visitId];
     if (visit == null || visit.status != VisitStatus.inConsultation) return false;
 
+    DepositStatus newDepositStatus = visit.depositStatus;
+    if (visit.depositStatus == DepositStatus.held) {
+      newDepositStatus = DepositStatus.applied;
+      final depAmount = visit.feeBreakdown?.depositAmount ?? 50;
+      final remAmount = visit.feeBreakdown?.remainingClinicAmount ?? 450;
+
+      _recordDepositEvent(
+        visitId: visitId,
+        patientId: visit.patientId,
+        type: DepositEventType.applied,
+        amount: depAmount,
+        note: 'Attended. ₹$depAmount deposit applied towards consultation fee. Remaining balance ₹$remAmount due at clinic.',
+        actor: 'reception',
+      );
+    }
+
     final updated = visit.copyWith(
       status: VisitStatus.completed,
+      depositStatus: newDepositStatus,
       completedAt: clock(),
       revision: visit.revision + 1,
     );
 
     _allVisitsById[visitId] = updated;
     _activeVisitsBySlot[updated.slotId] = updated;
+
+    _recordAudit(
+      visitId: visitId,
+      actor: clinicianName,
+      action: 'complete_visit',
+      details: 'Visit completed successfully.',
+    );
+
+    // Replacement Refill Check:
+    // If this visit was the replacement booking for a late-cancelled visit, refund the original patient!
+    _checkAndFulfillLateCancellationRefill(visitId);
+
     _saveToStorage();
     notifyListeners();
     return true;
   }
 
-  bool cancelVisit(String visitId) {
+  void _checkAndFulfillLateCancellationRefill(String replacementVisitId) {
+    final lateCancelled = _allVisitsById.values.where(
+      (v) => v.replacementVisitId == replacementVisitId && v.depositStatus == DepositStatus.pendingRefill,
+    ).toList();
+
+    for (final origVisit in lateCancelled) {
+      final refundAmt = origVisit.feeBreakdown?.depositAmount ?? 50;
+      final updatedOrig = origVisit.copyWith(
+        depositStatus: DepositStatus.refunded,
+        depositRefundedAt: clock(),
+        revision: origVisit.revision + 1,
+      );
+      _allVisitsById[origVisit.id] = updatedOrig;
+
+      _recordDepositEvent(
+        visitId: origVisit.id,
+        patientId: origVisit.patientId,
+        type: DepositEventType.refunded,
+        amount: refundAmt,
+        note: 'Full refund: Replacement patient attended the released slot!',
+        actor: 'system',
+      );
+
+      _recordAudit(
+        visitId: origVisit.id,
+        actor: 'system',
+        action: 'late_cancel_refill_refund',
+        details: 'Deposit refunded after replacement visit $replacementVisitId attended.',
+      );
+    }
+  }
+
+  // --- No-Show Management & Reversal ---
+  bool confirmNoShow(String visitId, {String staffName = 'Sunita (Reception)'}) {
     final visit = _allVisitsById[visitId];
-    if (visit == null) return false;
+    if (visit == null || visit.status != VisitStatus.booked) return false;
+
+    DepositStatus newDep = visit.depositStatus;
+    if (visit.depositStatus == DepositStatus.held) {
+      newDep = DepositStatus.forfeited;
+      _recordDepositEvent(
+        visitId: visitId,
+        patientId: visit.patientId,
+        type: DepositEventType.forfeited,
+        amount: visit.feeBreakdown?.depositAmount ?? 50,
+        note: 'Deposit retained by clinic due to confirmed no-show by $staffName.',
+        actor: staffName,
+      );
+    }
 
     final updated = visit.copyWith(
-      status: VisitStatus.cancelled,
+      status: VisitStatus.noShow,
+      depositStatus: newDep,
       revision: visit.revision + 1,
     );
 
-    // Free the slot!
-    _activeVisitsBySlot.remove(visit.slotId);
     _allVisitsById[visitId] = updated;
+    _activeVisitsBySlot.remove(visit.slotId);
+
+    _recordAudit(
+      visitId: visitId,
+      actor: staffName,
+      action: 'confirm_no_show',
+      details: 'Patient marked as no-show. Deposit consequence applied.',
+    );
+
     _saveToStorage();
     notifyListeners();
     return true;
   }
 
-  // --- Clinician Notes & Approved Instructions ---
+  bool reverseNoShow(String visitId, {String staffName = 'Sunita (Reception)', VisitStatus restoreStatus = VisitStatus.booked}) {
+    final visit = _allVisitsById[visitId];
+    if (visit == null || visit.status != VisitStatus.noShow) return false;
 
+    DepositStatus restoredDep = visit.depositStatus;
+    if (visit.depositStatus == DepositStatus.forfeited) {
+      restoredDep = DepositStatus.held;
+      _recordDepositEvent(
+        visitId: visitId,
+        patientId: visit.patientId,
+        type: DepositEventType.reversed,
+        amount: visit.feeBreakdown?.depositAmount ?? 50,
+        note: 'No-show reversed by $staffName. Simulated deposit restored to held.',
+        actor: staffName,
+      );
+    }
+
+    final updated = visit.copyWith(
+      status: restoreStatus,
+      depositStatus: restoredDep,
+      revision: visit.revision + 1,
+    );
+
+    _allVisitsById[visitId] = updated;
+    _activeVisitsBySlot[visit.slotId] = updated;
+
+    _recordAudit(
+      visitId: visitId,
+      actor: staffName,
+      action: 'reverse_no_show',
+      details: 'Accidental no-show reversed. Status set to ${restoreStatus.name}.',
+    );
+
+    _saveToStorage();
+    notifyListeners();
+    return true;
+  }
+
+  // --- Cancellation & Deposit Outcomes ---
+  bool isVisitAffectedByClinicDelay(String visitId) {
+    if (_queueDelayMinutes <= 0) return false;
+    final visit = _allVisitsById[visitId];
+    if (visit == null || visit.status != VisitStatus.booked) return false;
+    return true;
+  }
+
+  bool cancelVisit(String visitId, {String? reason, String actor = 'patient'}) {
+    final visit = _allVisitsById[visitId];
+    if (visit == null) return false;
+
+    final now = clock();
+    final cutoff = visit.feeBreakdown?.cancellationCutoffTime ?? now.add(const Duration(hours: 1));
+    final hasClinicDelay = isVisitAffectedByClinicDelay(visitId);
+
+    DepositStatus newDepositStatus = visit.depositStatus;
+    DateTime? refundTime;
+
+    if (visit.depositStatus == DepositStatus.held) {
+      if (hasClinicDelay) {
+        // Clinic delay exception: full refund even after normal cutoff
+        newDepositStatus = DepositStatus.refunded;
+        refundTime = now;
+        _recordDepositEvent(
+          visitId: visitId,
+          patientId: visit.patientId,
+          type: DepositEventType.refunded,
+          amount: visit.feeBreakdown?.depositAmount ?? 50,
+          note: 'Full refund: Cancelled due to recorded clinic delay (+${_queueDelayMinutes}m).',
+          actor: actor,
+        );
+      } else if (now.isBefore(cutoff) || now.isAtSameMomentAs(cutoff)) {
+        // Early cancellation
+        newDepositStatus = DepositStatus.refunded;
+        refundTime = now;
+        _recordDepositEvent(
+          visitId: visitId,
+          patientId: visit.patientId,
+          type: DepositEventType.refunded,
+          amount: visit.feeBreakdown?.depositAmount ?? 50,
+          note: 'Full refund: Cancelled on or before the ${_formatCutoff(cutoff)} cutoff.',
+          actor: actor,
+        );
+      } else {
+        // Late cancellation
+        newDepositStatus = DepositStatus.pendingRefill;
+        _recordDepositEvent(
+          visitId: visitId,
+          patientId: visit.patientId,
+          type: DepositEventType.pendingRefill,
+          amount: visit.feeBreakdown?.depositAmount ?? 50,
+          note: 'Late cancellation (after ${_formatCutoff(cutoff)}). Deposit held pending refill attendance.',
+          actor: actor,
+        );
+      }
+    }
+
+    final updated = visit.copyWith(
+      status: VisitStatus.cancelled,
+      depositStatus: newDepositStatus,
+      depositRefundedAt: refundTime,
+      cancellationReason: reason,
+      isClinicDelayCancellation: hasClinicDelay,
+      revision: visit.revision + 1,
+    );
+
+    _activeVisitsBySlot.remove(visit.slotId);
+    _allVisitsById[visitId] = updated;
+
+    _recordAudit(
+      visitId: visitId,
+      actor: actor,
+      action: 'cancel_visit',
+      details: 'Cancelled appointment. Outcome: ${newDepositStatus.name}. Reason: ${reason ?? 'None'}',
+    );
+
+    // Trigger waitlist check for the newly released slot!
+    checkWaitlistForSlot(visit.slotId, releasedByVisitId: visit.id);
+
+    _saveToStorage();
+    notifyListeners();
+    return true;
+  }
+
+  // --- Waitlist Management ---
+  List<WaitlistEntry> get allWaitlistEntries => List.unmodifiable(_waitlistEntries);
+  List<WaitlistOffer> get allWaitlistOffers => List.unmodifiable(_waitlistOffers);
+
+  WaitlistEntry optIntoWaitlist({
+    required String patientId,
+    required String patientName,
+    required String clinicianId,
+    required VisitType visitType,
+    required List<String> acceptableDays,
+    required int timeWindowStartHour,
+    required int timeWindowEndHour,
+    required String currentVisitId,
+  }) {
+    final entry = WaitlistEntry(
+      id: _uuid.v4(),
+      patientId: patientId,
+      patientName: patientName,
+      clinicianId: clinicianId,
+      visitType: visitType,
+      acceptableDays: acceptableDays,
+      timeWindowStartHour: timeWindowStartHour,
+      timeWindowEndHour: timeWindowEndHour,
+      currentVisitId: currentVisitId,
+      createdAt: clock(),
+      isActive: true,
+    );
+
+    _waitlistEntries.add(entry);
+
+    _recordAudit(
+      visitId: currentVisitId,
+      actor: patientName,
+      action: 'waitlist_opt_in',
+      details: 'Opted into waitlist for ${VisitTypeConfig.forType(visitType).name} earlier slots.',
+    );
+
+    _saveToStorage();
+    notifyListeners();
+    return entry;
+  }
+
+  WaitlistOffer? checkWaitlistForSlot(String slotId, {String? releasedByVisitId}) {
+    final slot = getSlotById(slotId);
+    if (slot == null) return null;
+
+    final now = clock();
+
+    // Find first active matching waitlist entry (FIFO order)
+    for (int i = 0; i < _waitlistEntries.length; i++) {
+      final entry = _waitlistEntries[i];
+      if (!entry.isActive) continue;
+
+      if (entry.matchesSlot(slot.startsAt, slot.clinicianId, entry.visitType)) {
+        // Create 15-minute expiring offer
+        final offer = WaitlistOffer(
+          id: _uuid.v4(),
+          waitlistEntryId: entry.id,
+          patientId: entry.patientId,
+          targetSlotId: slotId,
+          offeredAt: now,
+          expiresAt: now.add(const Duration(minutes: 15)),
+          status: WaitlistOfferStatus.pending,
+        );
+
+        _waitlistOffers.add(offer);
+
+        // If slot was released by a late-cancelled patient, link the offer!
+        if (releasedByVisitId != null) {
+          final relVisit = _allVisitsById[releasedByVisitId];
+          if (relVisit != null) {
+            _allVisitsById[releasedByVisitId] = relVisit.copyWith(
+              replacementVisitId: offer.id,
+            );
+          }
+        }
+
+        _recordAudit(
+          visitId: entry.currentVisitId,
+          actor: 'system',
+          action: 'waitlist_offer_created',
+          details: 'Offered earlier slot $slotId to ${entry.patientName}, expires in 15m.',
+        );
+
+        _saveToStorage();
+        notifyListeners();
+        return offer;
+      }
+    }
+    return null;
+  }
+
+  WaitlistOffer? getActiveOfferForPatient(String patientId) {
+    final now = clock();
+    try {
+      return _waitlistOffers.firstWhere(
+        (o) => o.patientId == patientId && o.status == WaitlistOfferStatus.pending && !o.isExpired(now),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<BookingResult> acceptWaitlistOffer(String offerId) async {
+    final now = clock();
+    final offerIdx = _waitlistOffers.indexWhere((o) => o.id == offerId);
+    if (offerIdx == -1) {
+      return const BookingResult(success: false, conflict: false, message: 'Offer not found');
+    }
+
+    final offer = _waitlistOffers[offerIdx];
+    if (offer.isExpired(now) || offer.status != WaitlistOfferStatus.pending) {
+      return const BookingResult(success: false, conflict: false, message: 'Waitlist offer has expired');
+    }
+
+    final entry = _waitlistEntries.firstWhere((e) => e.id == offer.waitlistEntryId);
+    final targetSlot = getSlotById(offer.targetSlotId);
+
+    // Recheck availability
+    if (targetSlot == null || _activeVisitsBySlot.containsKey(offer.targetSlotId) || isIntervalBlocked(targetSlot.startsAt, targetSlot.endsAt, targetSlot.clinicianId)) {
+      _waitlistOffers[offerIdx] = offer.copyWith(status: WaitlistOfferStatus.expired);
+      notifyListeners();
+      return const BookingResult(
+        success: false,
+        conflict: true,
+        message: 'The offered slot was booked or is no longer available.',
+      );
+    }
+
+    // Move visit and deposit together
+    final res = await rescheduleVisit(
+      visitId: entry.currentVisitId,
+      targetSlotId: offer.targetSlotId,
+    );
+
+    if (res.success) {
+      _waitlistOffers[offerIdx] = offer.copyWith(status: WaitlistOfferStatus.accepted);
+      final entryIdx = _waitlistEntries.indexWhere((e) => e.id == entry.id);
+      if (entryIdx != -1) {
+        _waitlistEntries[entryIdx] = entry.copyWith(isActive: false);
+      }
+
+      // Link replacement visit ID to any late cancelled visit that held this slot
+      final lateVisits = _allVisitsById.values.where(
+        (v) => v.replacementVisitId == offer.id || v.slotId == offer.targetSlotId && v.status == VisitStatus.cancelled,
+      ).toList();
+      for (final lv in lateVisits) {
+        _allVisitsById[lv.id] = lv.copyWith(replacementVisitId: res.visit!.id);
+      }
+
+      _saveToStorage();
+      notifyListeners();
+    }
+
+    return res;
+  }
+
+  void declineWaitlistOffer(String offerId) {
+    final offerIdx = _waitlistOffers.indexWhere((o) => o.id == offerId);
+    if (offerIdx == -1) return;
+
+    final offer = _waitlistOffers[offerIdx];
+    _waitlistOffers[offerIdx] = offer.copyWith(status: WaitlistOfferStatus.declined);
+
+    _recordAudit(
+      visitId: '',
+      actor: 'patient',
+      action: 'waitlist_offer_declined',
+      details: 'Patient declined offer for slot ${offer.targetSlotId}.',
+    );
+
+    // Pass the offer to the next patient on the waitlist!
+    checkWaitlistForSlot(offer.targetSlotId);
+
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  // --- Visit Preparation Operations ---
+  void toggleChecklistItem(String visitId, String itemId, bool isCompleted) {
+    final visit = _allVisitsById[visitId];
+    if (visit == null || visit.preparation == null) return;
+
+    final updatedChecklist = visit.preparation!.checklist.map((item) {
+      return item.id == itemId ? item.copyWith(isCompleted: isCompleted) : item;
+    }).toList();
+
+    final allDone = updatedChecklist.every((i) => i.isCompleted);
+    final newStatus = allDone ? PreparationStatus.ready : PreparationStatus.stillPending;
+
+    final updatedPrep = visit.preparation!.copyWith(
+      checklist: updatedChecklist,
+      status: visit.preparation!.status == PreparationStatus.needHelp ? PreparationStatus.needHelp : newStatus,
+    );
+
+    _allVisitsById[visitId] = visit.copyWith(preparation: updatedPrep);
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  void updateVisitPreparation(
+    String visitId, {
+    PreparationStatus? status,
+    String? reasonForVisit,
+    String? questionForReception,
+  }) {
+    final visit = _allVisitsById[visitId];
+    if (visit == null) return;
+
+    final currentPrep = visit.preparation ?? VisitPreparation(checklist: VisitPreparation.defaultChecklist());
+    final updatedPrep = currentPrep.copyWith(
+      status: status,
+      reasonForVisit: reasonForVisit,
+      questionForReception: questionForReception,
+    );
+
+    _allVisitsById[visitId] = visit.copyWith(preparation: updatedPrep);
+
+    _recordAudit(
+      visitId: visitId,
+      actor: visit.patientName,
+      action: 'update_preparation',
+      details: 'Updated preparation status: ${status?.name ?? currentPrep.status.name}',
+    );
+
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  void resolvePreparationQuestion(
+    String visitId, {
+    required String resolution,
+    required String staffName,
+  }) {
+    final visit = _allVisitsById[visitId];
+    if (visit == null || visit.preparation == null) return;
+
+    final updatedPrep = visit.preparation!.copyWith(
+      status: PreparationStatus.ready,
+      receptionResolution: resolution,
+      resolvedAt: clock(),
+      resolvedBy: staffName,
+    );
+
+    _allVisitsById[visitId] = visit.copyWith(preparation: updatedPrep);
+
+    _recordAudit(
+      visitId: visitId,
+      actor: staffName,
+      action: 'resolve_prep_question',
+      details: 'Reception resolved prep question: $resolution',
+    );
+
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  // --- In-Clinic Diagnostics Catalog & Orders ---
+  List<DiagnosticTest> get diagnosticCatalog => DiagnosticTest.catalog();
+  List<DiagnosticOrder> get allDiagnosticOrders => List.unmodifiable(_diagnosticOrders);
+
+  List<DiagnosticOrder> getDiagnosticsForPatient(String patientId) {
+    return _diagnosticOrders.where((d) => d.patientId == patientId).toList()
+      ..sort((a, b) => b.orderedAt.compareTo(a.orderedAt));
+  }
+
+  List<DiagnosticOrder> getDiagnosticsForVisit(String visitId) {
+    return _diagnosticOrders.where((d) => d.visitId == visitId).toList();
+  }
+
+  DiagnosticOrder orderDiagnosticTest({
+    required String visitId,
+    required String patientId,
+    required String patientName,
+    required String testId,
+  }) {
+    final catalogItem = diagnosticCatalog.firstWhere((t) => t.id == testId);
+
+    final order = DiagnosticOrder(
+      id: _uuid.v4(),
+      visitId: visitId,
+      patientId: patientId,
+      patientName: patientName,
+      testId: testId,
+      testName: catalogItem.name,
+      price: catalogItem.price,
+      status: DiagnosticStatus.ordered,
+      orderedAt: clock(),
+    );
+
+    _diagnosticOrders.add(order);
+
+    _recordAudit(
+      visitId: visitId,
+      actor: clinicianName,
+      action: 'order_diagnostic_test',
+      details: 'Ordered ${catalogItem.name} (₹${catalogItem.price})',
+    );
+
+    _saveToStorage();
+    notifyListeners();
+    return order;
+  }
+
+  void scheduleDiagnosticOrder(String orderId, DateTime scheduledTime) {
+    final idx = _diagnosticOrders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return;
+
+    _diagnosticOrders[idx] = _diagnosticOrders[idx].copyWith(
+      scheduledAt: scheduledTime,
+      status: DiagnosticStatus.scheduled,
+    );
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  void recordDiagnosticArrival(String orderId) {
+    final idx = _diagnosticOrders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return;
+
+    _diagnosticOrders[idx] = _diagnosticOrders[idx].copyWith(
+      arrivedAt: clock(),
+      status: DiagnosticStatus.arrived,
+    );
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  void recordDiagnosticCollection(String orderId) {
+    final idx = _diagnosticOrders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return;
+
+    _diagnosticOrders[idx] = _diagnosticOrders[idx].copyWith(
+      collectedAt: clock(),
+      status: DiagnosticStatus.collected,
+    );
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  void releaseDiagnosticReport({
+    required String orderId,
+    required String summary,
+    required Map<String, String> metrics,
+    String? labTechnicianNotes,
+  }) {
+    final idx = _diagnosticOrders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return;
+
+    _diagnosticOrders[idx] = _diagnosticOrders[idx].copyWith(
+      releasedAt: clock(),
+      status: DiagnosticStatus.released,
+      reportSummary: summary,
+      testMetrics: metrics,
+      labTechnicianNotes: labTechnicianNotes,
+    );
+
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  // --- Clinician Notes & Approved Instructions ---
   void saveClinicianNotes(String visitId, String notes) {
     final visit = _allVisitsById[visitId];
     if (visit == null) return;
@@ -836,8 +1667,7 @@ class ClinicRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- Reception Queue Delay & Pause Management ---
-
+  // --- Reception Queue Delay & Pause ---
   void setQueueDelay(int delayMinutes) {
     _queueDelayMinutes = delayMinutes;
     _lastQueueUpdateTime = clock();
@@ -860,9 +1690,7 @@ class ClinicRepository extends ChangeNotifier {
   }
 
   // --- Queries ---
-
   List<Visit> get allVisits => _allVisitsById.values.toList();
-
   Visit? getVisitById(String id) => _allVisitsById[id];
 
   Visit? getActiveVisitForPatient(String patientId) {
@@ -880,12 +1708,9 @@ class ClinicRepository extends ChangeNotifier {
     }
   }
 
-  // --- Prescription Lifecycle & Access Control ---
-
-  /// Retrieves the active prescription (draft or released) linked to a visit.
+  // --- Prescriptions ---
   Prescription? getPrescriptionForVisit(String visitId) {
     try {
-      // Find latest revision for this visit
       final list = _prescriptionsById.values.where((p) => p.visitId == visitId).toList();
       if (list.isEmpty) return null;
       list.sort((a, b) => b.revision.compareTo(a.revision));
@@ -895,16 +1720,12 @@ class ClinicRepository extends ChangeNotifier {
     }
   }
 
-  /// Draft prescription saving (restored upon page reload / navigation)
   void savePrescriptionDraft(Prescription draft) {
     _prescriptionsById[draft.id] = draft;
     _saveToStorage();
     notifyListeners();
   }
 
-  /// Release prescription to patient
-  /// Transitions status from draft -> released (or revised).
-  /// Enforces that draft notes remain strictly private.
   Prescription releasePrescription({
     required String prescriptionId,
     required List<MedicineItem> medicines,
@@ -917,7 +1738,6 @@ class ClinicRepository extends ChangeNotifier {
     final finalId = isNewRevision ? _uuid.v4() : prescriptionId;
     final revisionNum = isNewRevision ? (existing.revision + 1) : (existing?.revision ?? 1);
 
-    // If making a correction/revision, preserve the existing one as revised
     if (isNewRevision) {
       _prescriptionsById[existing.id] = existing.copyWith(
         status: PrescriptionStatus.revised,
@@ -942,7 +1762,6 @@ class ClinicRepository extends ChangeNotifier {
 
     _prescriptionsById[released.id] = released;
 
-    // Also mirror advice/summary to visit's approved instructions
     if (existing?.visitId != null && existing!.visitId.isNotEmpty) {
       final summary = StringBuffer();
       if (medicines.isNotEmpty) {
@@ -963,8 +1782,6 @@ class ClinicRepository extends ChangeNotifier {
     return released;
   }
 
-  /// Gets all released prescriptions for a patient (Strictly filters out unfinished drafts!)
-  /// Sorted newest first.
   List<Prescription> getPrescriptionsForPatient(String patientId) {
     return _prescriptionsById.values
         .where((p) => p.patientId == patientId && (p.isReleased || p.isRevised))
@@ -972,23 +1789,19 @@ class ClinicRepository extends ChangeNotifier {
       ..sort((a, b) => b.issuedAt.compareTo(a.issuedAt));
   }
 
-  /// Gets the latest released prescription for a patient
   Prescription? getLatestPrescriptionForPatient(String patientId) {
     final list = getPrescriptionsForPatient(patientId);
     return list.firstOrNull;
   }
 
-  /// Clinician info
   String get availableClinicianName => clinicianName;
 
-  /// Find next available slot for a clinician
   Future<Slot?> getNextAvailableSlot({String? clinicianId}) async {
     final now = clock();
     final todaySlots = await getAvailableSlots(date: now);
     final unbooked = todaySlots.where((s) => !s.isBooked && s.startsAt.isAfter(now)).toList();
     if (unbooked.isNotEmpty) return unbooked.first;
 
-    // Check tomorrow
     final tomorrowSlots = await getAvailableSlots(date: now.add(const Duration(days: 1)));
     final unbookedTomorrow = tomorrowSlots.where((s) => !s.isBooked).toList();
     return unbookedTomorrow.firstOrNull;
@@ -1000,9 +1813,17 @@ class ClinicRepository extends ChangeNotifier {
     _allVisitsById.clear();
     _prescriptionsById.clear();
     _idempotencyStore.clear();
+    _depositEvents.clear();
+    _auditLog.clear();
+    _scheduleBlocks.clear();
+    _waitlistEntries.clear();
+    _waitlistOffers.clear();
+    _diagnosticOrders.clear();
     _queueDelayMinutes = 0;
     _isQueuePaused = false;
     _lastQueueUpdateTime = null;
+    depositAmount = 50;
+    cancellationCutoffHours = 2;
     _initializeSeedData();
     notifyListeners();
   }

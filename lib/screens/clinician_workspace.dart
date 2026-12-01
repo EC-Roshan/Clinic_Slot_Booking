@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
+import '../models/diagnostic.dart';
 import '../models/prescription.dart';
 import '../models/visit.dart';
 import '../services/clinic_repository.dart';
@@ -57,7 +58,7 @@ class _ClinicianWorkspaceState extends State<ClinicianWorkspace> with SingleTick
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -730,6 +731,7 @@ class _ClinicianWorkspaceState extends State<ClinicianWorkspace> with SingleTick
               Tab(icon: Icon(Icons.info_outline, size: 18), text: 'Overview'),
               Tab(icon: Icon(Icons.edit_note, size: 18), text: 'Clinical Notes'),
               Tab(icon: Icon(Icons.medication_outlined, size: 18), text: 'Prescription Editor'),
+              Tab(icon: Icon(Icons.biotech_outlined, size: 18), text: 'Diagnostics'),
             ],
           ),
         ),
@@ -742,6 +744,7 @@ class _ClinicianWorkspaceState extends State<ClinicianWorkspace> with SingleTick
               _buildOverviewTab(repo),
               _buildNotesTab(),
               _buildPrescriptionEditorTab(repo),
+              _buildDiagnosticsTab(repo),
             ],
           ),
         ),
@@ -1422,6 +1425,122 @@ class _ClinicianWorkspaceState extends State<ClinicianWorkspace> with SingleTick
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  // --- Diagnostics Tab ---
+  Widget _buildDiagnosticsTab(ClinicRepository repo) {
+    final visit = _selectedVisit;
+    if (visit == null) return const Center(child: Text('Select an active consultation.'));
+
+    final orders = repo.getDiagnosticsForVisit(visit.id);
+    final catalog = repo.diagnosticCatalog;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('In-Clinic Diagnostics (${orders.length})', style: AppTypography.heading3),
+              PopupMenuButton<DiagnosticTest>(
+                tooltip: 'Attach diagnostic test request',
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryTeal,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add, size: 18, color: Colors.white),
+                      SizedBox(width: 6),
+                      Text('Order Test Request', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                    ],
+                  ),
+                ),
+                onSelected: (test) {
+                  repo.orderDiagnosticTest(
+                    visitId: visit.id,
+                    patientId: visit.patientId,
+                    patientName: visit.patientName,
+                    testId: test.id,
+                  );
+                  setState(() {});
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Ordered ${test.name} for ${visit.patientName}.')),
+                  );
+                },
+                itemBuilder: (ctx) => catalog.map((t) => PopupMenuItem(
+                  value: t,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      Text('${t.category} • ₹${t.price} • ${t.collectionDurationMinutes}m', style: const TextStyle(fontSize: 11, color: AppColors.mutedInk)),
+                    ],
+                  ),
+                )).toList(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          if (orders.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.cardBorder)),
+              child: const Center(
+                child: Text('No diagnostic tests ordered for this consultation yet.\nUse "Order Test Request" above to prescribe in-clinic diagnostics.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.mutedInk)),
+              ),
+            )
+          else
+            ...orders.map((o) {
+              final cat = catalog.firstWhere((t) => t.id == o.testId);
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.cardBorder)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(o.testName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                        Chip(label: Text(o.status.name.toUpperCase()), visualDensity: VisualDensity.compact),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text('Prep: ${cat.preparationInstructions}', style: const TextStyle(fontSize: 12, color: AppColors.mutedInk)),
+                    if (o.reportSummary != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(color: AppColors.tealSurface, borderRadius: BorderRadius.circular(8)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('RELEASED LAB REPORT:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryTeal)),
+                            const SizedBox(height: 4),
+                            Text(o.reportSummary!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            if (o.testMetrics != null) ...[
+                              const SizedBox(height: 6),
+                              ...o.testMetrics!.entries.map((e) => Text('• ${e.key}: ${e.value}', style: const TextStyle(fontSize: 12))),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );

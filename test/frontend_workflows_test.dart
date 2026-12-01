@@ -111,6 +111,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tap Reschedule button
+      await tester.ensureVisible(find.text('Reschedule'));
       await tester.tap(find.text('Reschedule'));
       await tester.pumpAndSettle();
 
